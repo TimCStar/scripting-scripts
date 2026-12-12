@@ -1,22 +1,12 @@
 {
-  "CHANGELOG.md": {
-    "bytes": 6785,
-    "sha256": "96d8b30eea562df130ecc6c48441d3fbb70cddcb4635793ff34e715fd37e16c6"
-  },
-  "README.md": {
-    "bytes": 27745,
-    "sha256": "41ce26687a232d565c29f79a562e497c85fe324af92a0fa9e2fcb9580fbe3f09"
+  "Sub2API-Monitor.scripting": {
+    "sha256": "12fceef4f24c6cce62a5ea1bd2237abe385b8933d7719deb6b3a19605ab0d9a6",
+    "bytes": 326144,
+    "files": 37
   },
   "Sub2API-Monitor-source.zip": {
-    "bytes": 361953,
-    "sha256": "5e3f06a5ec74b2fa4011be3f5761ccd429760eda38e4f5b5d3f7dab491874136"
-  },
-  "Sub2API-Monitor.scripting": {
-    "bytes": 317073,
-    "sha256": "8ebef2fadadd5cd96d9ade2ccb2212c398283dd72f685047b659b70ea0113f10"
-  },
-  "VERIFICATION.md": {
-    "bytes": 15717,
-    "sha256": "6dcf99440070e11454d437b6e55e1aea6af4d79c2edc95ef7fe9cc158f55ec0c"
+    "sha256": "567598f01c6ba9e3a20a595cb6a0d7bf5cca8f95a34c3e543c4a77f0ced7094e",
+    "bytes": 1408926,
+    "files": 58
   }
 }

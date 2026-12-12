@@ -11,6 +11,7 @@ import {
   Script,
   Widget,
   useState,
+  useEffect,
 } from 'scripting'
 import {
   readConfig,
@@ -35,6 +36,7 @@ import { displayCategory, displayPaymentMethod } from './display-data'
 import { Settings } from './settings'
 import { Detail } from './detail'
 import { Editor } from './editor'
+
 export function Dashboard() {
   const [config, setConfig] = useState<Config>(readConfig),
     [snapshot, setSnapshot] = useState(() => initial(config)),
@@ -43,25 +45,38 @@ export function Dashboard() {
     [filter, setFilter] = useState('all'),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(''),
-    [gate] = useState(() => ({ active: true, serial: 0, busy: false })),
+    [gate] = useState(() => ({
+      active: true,
+      started: false,
+      serial: 0,
+      busy: false,
+      revision: config.revision,
+    })),
     dismiss = Navigation.useDismiss()
+
   async function reload() {
     if (gate.busy) return
     gate.busy = true
+    gate.started = true
     setBusy(true)
     const serial = ++gate.serial,
       c = readConfig()
     setConfig(c)
     // Hide the previous account's snapshot immediately when a connection changes.
-    if (c.revision !== config.revision) setSnapshot(initial(c))
+    if (c.revision !== gate.revision) {
+      gate.revision = c.revision
+      setSnapshot(initial(c))
+    }
     try {
-      const fresh = await refresh(c)
+      const fresh = await refresh(c, { source: 'app', retryTransient: true })
       if (
         gate.active &&
         serial === gate.serial &&
         readConfig().revision === c.revision
       ) {
         setSnapshot(fresh)
+        // Reload widgets immediately once subscription data arrives; don't block on logo fetches.
+        if (!fresh.cached && c.mode !== 'demo') Widget.reloadAll()
         // Refresh already-mounted rows too, without holding the page's refresh lock.
         const jobs = [
           loadDisplayData(c),
@@ -96,6 +111,20 @@ export function Dashboard() {
       }
     }
   }
+
+  // Fallback auto-sync in case native SwiftUI List.onAppear skips initial mount.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!gate.started && gate.active) void reload()
+    }, 200)
+    return () => {
+      clearTimeout(timer)
+      gate.active = false
+      gate.serial++
+      gate.busy = false
+    }
+  }, [])
+
   async function add() {
     await Navigation.present({
       element: (
@@ -106,6 +135,7 @@ export function Dashboard() {
     })
     await reload()
   }
+
   const date = today(config.zone),
     nextIDs = new Set(
       upcoming(snapshot.subscriptions, date, config.days).map(
@@ -126,13 +156,14 @@ export function Dashboard() {
     sort,
     date,
   )
+
   return (
     <List
       navigationTitle="Renewlet"
       navigationBarTitleDisplayMode="inline"
       onAppear={() => {
         gate.active = true
-        reload()
+        void reload()
       }}
       onDisappear={() => {
         gate.active = false
@@ -227,7 +258,7 @@ export function Dashboard() {
       ) : null}
       <Section>
         <Text font={11} foregroundStyle={palette.muted}>
-          组件按到期日固定排序。主列表保留所有状态，当前排序：{sorts[sort]}
+          组件按到期日固定排序，可点击右上角按钮立即同步。当前排序：{sorts[sort]}
           。标价是每周期总价，自动续订标记不代表已扣款。
         </Text>
         {config.mode === 'public' ? (
@@ -239,6 +270,7 @@ export function Dashboard() {
     </List>
   )
 }
+
 async function run() {
   const id =
     typeof Script.queryParameters.subscription === 'string'

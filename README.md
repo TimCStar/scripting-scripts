@@ -23,6 +23,7 @@ Renewlet 订阅账本：小、中、大组件展示订阅图标、金额、即�
 - [导入安装包](sub2api-monitor/dist/Sub2API-Monitor.scripting)：在 GitHub 文件页面下载原始文件，再在 iPhone 通过「分享 → Scripting」导入。
 - [安装、配置与安全说明](sub2api-monitor/README.md)
 - [源码压缩包](sub2api-monitor/dist/Sub2API-Monitor-source.zip)
+- [设计预览](sub2api-monitor/assets/design-preview.png)：由 TSX 生成的浏览器近似，非 iOS 截图。
 - [验证记录与未验证项目](sub2api-monitor/VERIFICATION.md)
 
 自动测试和静态检查已通过；尚未完成真实 iPhone、真实服务器连接与真实重置验证。不要为了测试而消耗真实重置券。

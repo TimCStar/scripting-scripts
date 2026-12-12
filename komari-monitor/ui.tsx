@@ -11,6 +11,7 @@ import {
 } from 'scripting'
 import {
   state,
+  stateLabel,
   percent,
   speed,
   timeLabel,
@@ -24,36 +25,83 @@ import {
   type Node,
   type Sample,
 } from './model'
+
+export type AdaptiveColor = { light: string; dark: string }
+
 export const palette = {
-  ink: { light: '#172E32', dark: '#E7F4F0' },
-  muted: { light: '#647A7D', dark: '#94ABA9' },
-  teal: { light: '#087F78', dark: '#5CDEC5' },
-  blue: { light: '#347EC3', dark: '#82B9F0' },
-  amber: { light: '#AB651A', dark: '#F3BC70' },
-  red: { light: '#BC4555', dark: '#F68D9B' },
-  canvas: { light: '#F1F6F4', dark: '#0C161B' },
-  card: { light: '#FFFFFF', dark: '#17252B' },
-  line: { light: '#DDE9E5', dark: '#2B3F44' },
-  wash: { light: '#E7F4EF', dark: '#203B3A' },
+  ink: { light: '#1C1C1E', dark: '#F5F5F7' },
+  secondary: { light: '#636366', dark: '#A1A1AA' },
+  muted: { light: '#8E8E93', dark: '#7C808E' },
+  teal: { light: '#10B981', dark: '#34D399' },
+  tealSoft: { light: '#E6F7F1', dark: '#143329' },
+  blue: { light: '#007AFF', dark: '#409CFF' },
+  blueSoft: { light: '#E8F2FF', dark: '#1B2D47' },
+  amber: { light: '#D97706', dark: '#FBBF24' },
+  amberSoft: { light: '#FEF3C7', dark: '#3A2B13' },
+  red: { light: '#DC2626', dark: '#FF6961' },
+  redSoft: { light: '#FEE2E2', dark: '#3D1B20' },
+  canvas: { light: '#F2F4F8', dark: '#0E1016' },
+  card: { light: '#FFFFFF', dark: '#1E212B' },
+  line: { light: '#E5E8F0', dark: '#2A2E3B' },
+  wash: { light: '#F2F4F8', dark: '#262A36' },
+  chip: { light: '#E8ECF4', dark: '#2B303E' },
   gradient: {
     light: {
       gradient: [
-        { color: '#F3FAF5', location: 0 },
-        { color: '#E6F0F4', location: 1 },
+        { color: '#F6F8FC', location: 0 },
+        { color: '#ECEFF6', location: 1 },
       ],
       startPoint: { x: 0, y: 0 },
       endPoint: { x: 1, y: 1 },
     },
     dark: {
       gradient: [
-        { color: '#162B2D', location: 0 },
-        { color: '#0D1924', location: 1 },
+        { color: '#151821', location: 0 },
+        { color: '#0D0F16', location: 1 },
       ],
       startPoint: { x: 0, y: 0 },
       endPoint: { x: 1, y: 1 },
     },
   },
 } as const
+
+export function loadTone(
+  value: number | null | undefined,
+  normal: AdaptiveColor = palette.ink,
+): AdaptiveColor {
+  if (value === null || value === undefined) return palette.muted
+  if (value >= 90) return palette.red
+  if (value >= 75) return palette.amber
+  return normal
+}
+
+export function StatusPill({
+  label,
+  fg,
+  bg,
+  font = 9.5,
+}: {
+  label: string
+  fg: AdaptiveColor
+  bg: AdaptiveColor
+  font?: number
+}) {
+  return (
+    <Text
+      font={font}
+      fontWeight="semibold"
+      foregroundStyle={fg}
+      padding={{ horizontal: 6, vertical: 2 }}
+      background={bg}
+      clipShape={{ type: 'rect', cornerRadius: 6 }}
+      lineLimit={1}
+      minScaleFactor={0.8}
+    >
+      {label}
+    </Text>
+  )
+}
+
 export function SiteBrand({
   snapshot,
   size = 12,
@@ -75,9 +123,9 @@ export function SiteBrand({
         />
       ) : (
         <Image
-          systemName="waveform.path"
-          font={size + 2}
-          foregroundStyle={palette.teal}
+          systemName="server.rack"
+          font={size + 1}
+          foregroundStyle={palette.blue}
         />
       )}
       <Text
@@ -85,13 +133,14 @@ export function SiteBrand({
         fontWeight="semibold"
         foregroundStyle={palette.ink}
         lineLimit={1}
-        minScaleFactor={0.7}
+        minScaleFactor={0.75}
       >
         {snapshot.site?.title || 'Komari 夜航'}
       </Text>
     </HStack>
   )
 }
+
 export function ConnectionIssue({
   message,
   busy,
@@ -104,16 +153,20 @@ export function ConnectionIssue({
   return (
     <VStack
       alignment="leading"
-      spacing={7}
+      spacing={8}
+      padding={10}
       frame={{ maxWidth: 'infinity', alignment: 'leading' }}
+      background={palette.redSoft}
+      clipShape={{ type: 'rect', cornerRadius: 12 }}
     >
-      <Text font={13} foregroundStyle={palette.red}>
+      <Text font={13} fontWeight="medium" foregroundStyle={palette.red}>
         {message}
       </Text>
       <Button title={busy ? '重试中…' : '立即重试'} action={retry} />
     </VStack>
   )
 }
+
 export function TrafficMeter({
   node,
   compact = false,
@@ -128,6 +181,12 @@ export function TrafficMeter({
       node.trafficLimit && node.trafficLimit > 0 ? node.trafficLimit : null,
     value = ratio(amount, limit)
   const font = fontSize ?? (compact ? 9 : 12)
+  const barColor =
+    value !== null && value >= 90
+      ? palette.red
+      : value !== null && value >= 75
+        ? palette.amber
+        : palette.blue
   return (
     <VStack
       alignment="leading"
@@ -135,15 +194,20 @@ export function TrafficMeter({
       frame={{ maxWidth: 'infinity', alignment: 'leading' }}
     >
       <HStack spacing={4}>
-        <Text font={font} foregroundStyle={palette.muted}>
+        <Text font={font} foregroundStyle={palette.secondary}>
           流量
         </Text>
         <Spacer />
         <Text
           font={font}
+          fontWeight="semibold"
           monospacedDigit
           foregroundStyle={
-            value !== null && value >= 90 ? palette.amber : palette.ink
+            value !== null && value >= 90
+              ? palette.red
+              : value !== null && value >= 75
+                ? palette.amber
+                : palette.ink
           }
           lineLimit={1}
         >
@@ -158,7 +222,7 @@ export function TrafficMeter({
         value={value === null ? 0 : Math.min(value, 100)}
         total={100}
         progressViewStyle="linear"
-        tint={value !== null && value >= 90 ? palette.amber : palette.teal}
+        tint={barColor}
       />
       <Text
         font={font}
@@ -170,7 +234,7 @@ export function TrafficMeter({
         {bytes(amount)} / {limit === null ? '∞' : bytes(limit)}
       </Text>
       {!compact ? (
-        <Text font={10} foregroundStyle={palette.muted} lineLimit={1}>
+        <Text font={10.5} foregroundStyle={palette.muted} lineLimit={1}>
           {limit
             ? `${node.trafficType} 计量 · 余量 ${bytes(amount === null ? null : Math.max(0, limit - amount))}`
             : '累计上报流量 · 无额度限制'}
@@ -197,13 +261,14 @@ export function ProbeReading({
       frame={{ maxWidth: 'infinity' }}
     >
       {!compact ? (
-        <Text font={10} foregroundStyle={palette.muted} lineLimit={1}>
+        <Text font={10.5} foregroundStyle={palette.muted} lineLimit={1}>
           {p.name} · 一小时汇总
         </Text>
       ) : null}
       <HStack spacing={4}>
         <Text
           font={fontSize ?? (compact ? 9 : 12)}
+          fontWeight="medium"
           monospacedDigit
           foregroundStyle={palette.blue}
           lineLimit={1}
@@ -214,8 +279,15 @@ export function ProbeReading({
         <Spacer />
         <Text
           font={fontSize ?? (compact ? 9 : 12)}
+          fontWeight="medium"
           monospacedDigit
-          foregroundStyle={(p.loss ?? 0) > 0 ? palette.amber : palette.teal}
+          foregroundStyle={
+            (p.loss ?? 0) >= 5
+              ? palette.red
+              : (p.loss ?? 0) > 0
+                ? palette.amber
+                : palette.teal
+          }
           lineLimit={1}
         >
           丢包 {lossLabel(p.loss)}
@@ -224,78 +296,97 @@ export function ProbeReading({
     </VStack>
   )
 }
+
 export function StatusBadge({
   node,
   cached = false,
   compact = false,
+  pill = false,
 }: {
   node: Node
   cached?: boolean
   compact?: boolean
+  pill?: boolean
 }) {
-  const s = state(node, cached),
-    color =
-      s === 'online'
-        ? palette.teal
-        : s === 'offline'
-          ? palette.red
-          : s === 'stale' || s === 'recent'
-            ? palette.amber
-            : palette.muted
+  const s = state(node, cached)
+  const color =
+    s === 'online'
+      ? palette.teal
+      : s === 'offline'
+        ? palette.red
+        : s === 'stale' || s === 'recent'
+          ? palette.amber
+          : palette.muted
+  const soft =
+    s === 'online'
+      ? palette.tealSoft
+      : s === 'offline'
+        ? palette.redSoft
+        : s === 'stale' || s === 'recent'
+          ? palette.amberSoft
+          : palette.wash
+  if (pill) {
+    return <StatusPill label={stateLabel[s]} fg={color} bg={soft} font={compact ? 8.5 : 10} />
+  }
   return (
     <HStack spacing={0} frame={{ width: compact ? 8 : 10 }}>
       <Image
         systemName="circle.fill"
-        font={compact ? 6 : 8}
+        font={compact ? 6.5 : 8}
         foregroundStyle={color}
       />
     </HStack>
   )
 }
+
 export function Resource({
   label,
   value,
   detail,
   large = false,
-  color = palette.teal,
+  color = palette.blue,
 }: {
   label: string
   value: number | null
   detail?: string
   large?: boolean
-  color?: typeof palette.teal | typeof palette.blue
+  color?: AdaptiveColor
 }) {
+  const activeColor = loadTone(value, color)
   return (
     <VStack
       alignment="leading"
-      spacing={large ? 7 : 3}
-      frame={{ maxWidth: 'infinity' }}
+      spacing={large ? 6 : 3}
+      padding={large ? 0 : { horizontal: 9, vertical: 7 }}
+      frame={{ maxWidth: 'infinity', alignment: 'leading' }}
+      background={large ? undefined : palette.wash}
+      clipShape={large ? undefined : { type: 'rect', cornerRadius: 10 }}
     >
       {large ? (
         <HStack alignment="firstTextBaseline" spacing={4}>
-          <Text font={12} foregroundStyle={palette.muted}>
+          <Text font={13} fontWeight="medium" foregroundStyle={palette.secondary}>
             {label}
           </Text>
           <Spacer />
           <Text
-            font={24}
-            fontWeight="semibold"
+            font={22}
+            fontWeight="bold"
             monospacedDigit
-            foregroundStyle={palette.ink}
+            foregroundStyle={loadTone(value, palette.ink)}
           >
             {percent(value)}
           </Text>
         </HStack>
       ) : (
         <VStack alignment="leading" spacing={2}>
-          <Text font={9} foregroundStyle={palette.muted}>
+          <Text font={9.5} foregroundStyle={palette.secondary}>
             {label}
           </Text>
           <Text
             font={16}
-            fontWeight="semibold"
+            fontWeight="bold"
             monospacedDigit
-            foregroundStyle={palette.ink}
+            foregroundStyle={loadTone(value, palette.ink)}
             lineLimit={1}
             minScaleFactor={0.7}
           >
@@ -312,12 +403,12 @@ export function Resource({
           value={Math.min(100, value)}
           total={100}
           progressViewStyle="linear"
-          tint={value >= 90 ? palette.amber : color}
+          tint={activeColor}
         />
       )}
       {detail ? (
         <Text
-          font={10}
+          font={10.5}
           foregroundStyle={palette.muted}
           monospacedDigit
           lineLimit={1}
@@ -329,6 +420,7 @@ export function Resource({
     </VStack>
   )
 }
+
 export function Resources({
   node,
   large = false,
@@ -338,18 +430,14 @@ export function Resources({
 }) {
   const s = node.status
   return (
-    <HStack spacing={large ? 16 : 10}>
-      <Resource label="CPU" value={s?.cpu ?? null} large={large} />
-      <Resource
-        label="内存"
-        value={s?.memory ?? null}
-        large={large}
-        color={palette.blue}
-      />
-      <Resource label="磁盘" value={s?.disk ?? null} large={large} />
+    <HStack spacing={large ? 14 : 8}>
+      <Resource label="CPU" value={s?.cpu ?? null} large={large} color={palette.blue} />
+      <Resource label="内存" value={s?.memory ?? null} large={large} color={palette.teal} />
+      <Resource label="磁盘" value={s?.disk ?? null} large={large} color={palette.blue} />
     </HStack>
   )
 }
+
 export function Trend({
   history,
   metric = 'cpu',
@@ -374,12 +462,13 @@ export function Trend({
     }
   }
   const lines = segments.filter((s) => s.length >= 2)
-  if (!lines.length)
+  if (!lines.length) {
     return (
       <Text font={10} foregroundStyle={palette.muted} frame={{ height }}>
         趋势暂无数据
       </Text>
     )
+  }
   return (
     <Chart
       chartXAxis="hidden"
@@ -402,15 +491,16 @@ export function Trend({
             value: s[metric]!,
             foregroundStyle: muted
               ? palette.muted
-              : metric === 'memory'
-                ? palette.blue
-                : palette.teal,
+              : metric === 'memory' || metric === 'up'
+                ? palette.teal
+                : palette.blue,
           }))}
         />
       ))}
     </Chart>
   )
 }
+
 export function NodeCard({
   node,
   cached = false,
@@ -426,33 +516,33 @@ export function NodeCard({
   return (
     <VStack
       alignment="leading"
-      spacing={dense ? 4 : 8}
+      spacing={dense ? 5 : 9}
       frame={{ maxWidth: 'infinity' }}
     >
       <HStack spacing={6}>
         <Text
-          font={dense ? 13 : 17}
+          font={dense ? 13 : 16.5}
           fontWeight="semibold"
           foregroundStyle={palette.ink}
           lineLimit={1}
-          minScaleFactor={0.7}
+          minScaleFactor={0.75}
         >
           {node.name}
         </Text>
         <Spacer />
-        <StatusBadge node={node} cached={cached} compact={dense} />
+        <StatusBadge node={node} cached={cached} compact={dense} pill={!dense} />
       </HStack>
       {!dense ? (
         <Text
-          font={11}
-          foregroundStyle={palette.muted}
+          font={11.5}
+          foregroundStyle={palette.secondary}
           lineLimit={1}
         >{`${node.region} / ${node.group} · ${node.cores ?? '—'} vCPU`}</Text>
       ) : null}
       {dense ? (
         <Text
-          font={9}
-          foregroundStyle={palette.muted}
+          font={9.5}
+          foregroundStyle={palette.secondary}
           lineLimit={1}
           minScaleFactor={0.75}
         >
@@ -464,7 +554,7 @@ export function NodeCard({
       )}
       <VStack
         alignment="leading"
-        spacing={dense ? 4 : 8}
+        spacing={dense ? 4 : 7}
         frame={{ maxWidth: 'infinity', alignment: 'leading' }}
       >
         <TrafficMeter node={node} compact={dense} />
@@ -480,11 +570,12 @@ export function NodeCard({
       <HStack spacing={5}>
         <Image
           systemName="arrow.down"
-          font={9}
+          font={9.5}
           foregroundStyle={palette.blue}
         />
         <Text
-          font={dense ? 9 : 11}
+          font={dense ? 9.5 : 11.5}
+          fontWeight="medium"
           monospacedDigit
           foregroundStyle={palette.ink}
           lineLimit={1}
@@ -493,9 +584,10 @@ export function NodeCard({
           {speed(s?.down ?? null)}
         </Text>
         <Spacer />
-        <Image systemName="arrow.up" font={9} foregroundStyle={palette.teal} />
+        <Image systemName="arrow.up" font={9.5} foregroundStyle={palette.teal} />
         <Text
-          font={dense ? 9 : 11}
+          font={dense ? 9.5 : 11.5}
+          fontWeight="medium"
           monospacedDigit
           foregroundStyle={palette.ink}
           lineLimit={1}
@@ -507,25 +599,37 @@ export function NodeCard({
     </VStack>
   )
 }
+
 export function Reading({
   title,
   value,
   accent = false,
+  tone,
+  card = false,
 }: {
   title: string
   value: string
   accent?: boolean
+  tone?: AdaptiveColor
+  card?: boolean
 }) {
   return (
-    <VStack alignment="leading" spacing={5} frame={{ maxWidth: 'infinity' }}>
-      <Text font={11} foregroundStyle={palette.muted}>
+    <VStack
+      alignment="leading"
+      spacing={4}
+      padding={card ? { horizontal: 11, vertical: 9 } : 0}
+      frame={{ maxWidth: 'infinity', alignment: 'leading' }}
+      background={card ? palette.wash : undefined}
+      clipShape={card ? { type: 'rect', cornerRadius: 12 } : undefined}
+    >
+      <Text font={11} foregroundStyle={palette.secondary} lineLimit={1}>
         {title}
       </Text>
       <Text
-        font={24}
-        fontWeight="semibold"
+        font={22}
+        fontWeight="bold"
         monospacedDigit
-        foregroundStyle={accent ? palette.teal : palette.ink}
+        foregroundStyle={tone || (accent ? palette.teal : palette.ink)}
         lineLimit={1}
         minScaleFactor={0.65}
       >
@@ -534,6 +638,7 @@ export function Reading({
     </VStack>
   )
 }
+
 export function UpdateNote({
   time,
   cached = false,
@@ -545,8 +650,8 @@ export function UpdateNote({
 }) {
   return (
     <Text
-      font={9}
-      foregroundStyle={palette.muted}
+      font={9.5}
+      foregroundStyle={cached && !demo ? palette.amber : palette.muted}
       monospacedDigit
       lineLimit={1}
     >{`${demo ? '演示 · ' : cached ? '旧快照 · ' : ''}${timeLabel(time)} · 采样`}</Text>

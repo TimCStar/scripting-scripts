@@ -5,8 +5,8 @@ function host({handler,credential=true}={}){
   const state=[],calls=[],modules={};let cursor=0
   const fetch=()=>{throw Error('Unexpected direct fetch')}
   const bridge={fetch,Navigation:{useDismiss:()=>()=>{}},Widget:{reloadAll:()=>{throw Error('Read-only tests must not reload or save')},preview:()=>{}},Script:{}}
-  for(const name of ['HStack','NavigationStack','Form','Section','TextField','SecureField','Button','Text','Picker'])bridge[name]=name
-  bridge.useState=initial=>{const slot=cursor++;if(!(slot in state))state[slot]=initial;return [state[slot],value=>{state[slot]=value}]}
+  for(const name of ['HStack','VStack','Spacer','NavigationStack','Form','Section','TextField','SecureField','Button','Text','Picker'])bridge[name]=name
+  bridge.useState=initial=>{const slot=cursor++;if(!(slot in state))state[slot]=typeof initial==='function'?initial():initial;return [state[slot],value=>{state[slot]=typeof value==='function'?value(state[slot]):value}]}
   const jsx=(type,props,...children)=>typeof type==='function'?type({...props,children}):{type,props:props||{},children:children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false)}
   const stored={readConfig:()=>config,AUTH_KEY:'auth',CONFIG_KEY:'config',CACHE_KEY:'cache'}
   const client={loadAccounts:async(selected,auth,fetcher)=>{assert.equal(fetcher,fetch);calls.push({selected,auth});return handler?handler(selected,auth):{accounts:selected.accountIDs.map(id=>({id,fetchedAt:'2026-10-10T12:00:00Z'})),errors:{}}}}
@@ -17,7 +17,7 @@ function host({handler,credential=true}={}){
     file=path.resolve(file);if(modules[file])return modules[file].exports
     const module={exports:{}};modules[file]=module
     let source=fs.readFileSync(file,'utf8')
-    if(file.endsWith('/index.tsx'))source=source.replace(/run\(\)\s*$/,'module.exports.Setup=Setup')
+    if(file.endsWith(path.sep+'index.tsx')||file.endsWith('/index.tsx'))source=source.replace(/run\(\)\s*$/,'module.exports.Setup=Setup')
     const code=ts.transpileModule(source,{fileName:file,compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,jsxFactory:'jsx'}}).outputText
     const require=name=>name==='scripting'?bridge:name==='./state'?stored:name==='./client'?client:name==='./connection-panel'?{ConnectionPanel:()=>null}:name==='./reset-panel'?{ResetPanel:()=>null}:name==='./provider-icons'?{preloadProviderIcons:()=>({images:{},failed:[]}),ProviderIcon:()=>null}:load(path.resolve(path.dirname(file),name)+'.ts')
     vm.runInNewContext(`(function(require,module,exports){${code}\n})`,globals,{filename:file})(require,module,module.exports)

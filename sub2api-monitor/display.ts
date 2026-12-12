@@ -77,6 +77,25 @@ export function todayUsage(account:AccountView,config:Config,now=Date.now(),time
  return `今日用量：${percent} / ${money(amount)}${valid&&(account.todayFallback||account.error||ratio!==null&&w?.costFallback)?' · 旧快照':''}`
 }
 
+/** Compact single-account daily spend string for card headers and small widgets. */
+export function todayCompact(account:AccountView,now=Date.now(),timeZone?:string):string {
+ const valid=validToday(account,now,timeZone)
+ const amount=valid?nonnegative(account.todayCost):null
+ const w=account.windows.find(w=>w.label==='7d'),total=w?.estimatedTotalUSD
+ const ratio=amount!==null&&w?.costStatus==='complete'&&validWeeklySample(w,now)&&typeof total==='number'&&Number.isFinite(total)&&total>0?amount/total*100:null
+ if(amount===null)return '今日 —'
+ return ratio!==null&&Number.isFinite(ratio)?`今日 ${money(amount)} (${Math.round(ratio*10)/10}%)`:`今日 ${money(amount)}`
+}
+
+/** Short HH:MM timestamp for compact widget footers. */
+export function shortTime(at:string|null|undefined):string {
+ if(!at)return '—'
+ const date=new Date(at)
+ if(!Number.isFinite(date.getTime()))return '—'
+ const pad=(n:number)=>String(n).padStart(2,'0')
+ return `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 /** Only a failed read falling back to previously read data is an old snapshot.
  * Sample age remains metadata; expired monetary windows stay independently guarded. */
 export function snapshotNote(account:AccountView,window:Window,now=Date.now()):string {

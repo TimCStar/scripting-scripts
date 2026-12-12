@@ -42,7 +42,18 @@ test('repeated concurrent taps share host guard; later intentional tap still wor
  const f=fixture();let release;const wait=new Promise(r=>{release=r});const first=refreshMonitor(f.request,async(...args)=>{await wait;return f.fetcher(...args)});const second=refreshMonitor(f.request,f.fetcher);assert.equal(first,second);assert.equal(f.calls.length,0);release();await Promise.all([first,second]);const n=f.calls.length;await refreshMonitor(f.request,f.fetcher);assert.ok(f.calls.length>n)
 })
 test('App Intent awaits passive refresh then requests reload even when refresh fails',async()=>{
- const source=await readFile(new URL('../app_intents.tsx',import.meta.url),'utf8');assert.match(source,/await refreshMonitor\(selection,fetch\)/);assert.match(source,/finally \{ Widget.reloadAll\(\) \}/);assert.ok(!/operations|reset-panel|action:/.test(source));assert.ok(source.includes('AppIntentProtocol.AppIntent'))
+ const source=await readFile(new URL('../app_intents.tsx',import.meta.url),'utf8');assert.match(source,/refreshMonitor\(target,\s*fetch/);assert.match(source,/finally \{[\s\S]*Widget\.reloadAll\(\)/);assert.ok(!/operations|reset-panel|action:/.test(source));assert.ok(source.includes('AppIntentProtocol.AppIntent'))
+})
+test('freshHandoff reuses clean <10s intent/app snapshot and rejects stale or errored cache',()=>{
+ const now=Date.now(),f=fixture()
+ const freshAccounts=f.accounts.map(a=>({...a,fetchedAt:new Date(now-2000).toISOString()}))
+ f.data.delete(s.CACHE_KEY)
+ s.saveCache(f.config,freshAccounts,new Date(now-2000).toISOString(),'intent')
+ const cache=s.readCache(f.config)
+ const handed=s.freshHandoff({...cache,savedAt:new Date(now-2000).toISOString()},[101],now,10_000)
+ assert.ok(handed&&handed.length===1&&handed[0].id===101)
+ assert.equal(s.freshHandoff({...cache,savedAt:new Date(now-15_000).toISOString()},[101],now,10_000),null)
+ assert.equal(s.freshHandoff({...cache,savedBy:'widget',savedAt:new Date(now-1000).toISOString()},[101],now,10_000),null)
 })
 
 test('cache write failure is an explicit failed outcome with usable in-memory server data',async()=>{

@@ -8,7 +8,7 @@ function createHost({demo=false,ids=[1],cached=[],handler}={}){
   const state=[],calls=[],events=[],modules={};let cursor=0
   const identity=value=>`${value.baseURL}|${value.revision}|${value.accountIDs.join(',')}|${value.demo}`
   const fetch=()=>{throw Error('The panel must use the bounded passive refresh path')}
-  const bridge={fetch,Section:'Section',Text:'Text',Button:'Button',VStack:'VStack',Widget:{reloadAll:()=>events.push('reload')},useState(initial){const slot=cursor++;if(!(slot in state))state[slot]=initial;return [state[slot],value=>{state[slot]=value}]}}
+  const bridge={fetch,Section:'Section',Text:'Text',Button:'Button',VStack:'VStack',HStack:'HStack',Spacer:'Spacer',ProgressView:'ProgressView',Widget:{reloadAll:()=>events.push('reload')},useState(initial){const slot=cursor++;if(!(slot in state))state[slot]=initial;return [state[slot],value=>{state[slot]=value}]}}
   const stored={readConfig:()=>config,readCache:()=>({accounts:cached}),identity}
   const refresh={refreshMonitor:async(params,fetcher)=>{assert.equal(fetcher,fetch);calls.push(JSON.parse(JSON.stringify(params)));return handler?handler(params,calls.length):{status:'ok',accounts:params.accountIDs.map(id=>account(id))}}}
   const jsx=(type,props,...children)=>typeof type==='function'?type({...props,children}):{type,props:props||{},children:children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false)}

@@ -28,8 +28,9 @@ import {
   priceLabel,
   statuses,
   type Subscription,
+  type Config,
 } from './model'
-import { palette, SubscriptionIcon, SubscriptionPrice } from './ui'
+import { palette, SubscriptionIcon, SubscriptionPrice, BadgePill, tone, toneSoft } from './ui'
 import { errorMessage } from './client'
 import {
   displayCategory,
@@ -38,17 +39,19 @@ import {
 } from './display-data'
 import { repeatReminderLabel } from './presentation'
 import { Editor } from './editor'
+
 function Field({ title, value }: { title: string; value: string }) {
   return (
     <HStack alignment="top">
-      <Text foregroundStyle={palette.muted}>{title}</Text>
+      <Text font={14} foregroundStyle={palette.secondary}>{title}</Text>
       <Spacer />
-      <Text foregroundStyle={palette.ink}>{value}</Text>
+      <Text font={14} foregroundStyle={palette.ink}>{value}</Text>
     </HStack>
   )
 }
+
 export function Detail({ id, home }: { id: string; home?: () => any }) {
-  const [config] = useState(readConfig),
+  const [config, setConfig] = useState<Config>(readConfig),
     [s, setS] = useState<Subscription | null>(
       () => initial(config).subscriptions.find((s) => s.id === id) || null,
     ),
@@ -56,19 +59,22 @@ export function Detail({ id, home }: { id: string; home?: () => any }) {
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(''),
     [gate] = useState(() => ({ active: true, serial: 0, busy: false }))
+
   async function reload() {
     if (gate.busy) return
     const serial = ++gate.serial
+    const currentConfig = readConfig()
+    setConfig(currentConfig)
     gate.busy = true
     setBusy(true)
-    setReady(false)
+    setReady(currentConfig.mode === 'demo')
     try {
-      const fresh = await detail(config, id)
+      const fresh = await detail(currentConfig, id)
       if (gate.active && serial === gate.serial) {
         setS(fresh)
         setReady(true)
         setMessage('')
-        await Promise.all([loadLogos(config, [fresh]), loadDisplayData(config)])
+        await Promise.all([loadLogos(currentConfig, [fresh]), loadDisplayData(currentConfig)])
         if (gate.active && serial === gate.serial) setS({ ...fresh })
       }
     } catch (e) {
@@ -80,6 +86,7 @@ export function Detail({ id, home }: { id: string; home?: () => any }) {
       }
     }
   }
+
   async function edit() {
     if (!s || !ready) return
     await Navigation.present({
@@ -91,15 +98,17 @@ export function Detail({ id, home }: { id: string; home?: () => any }) {
     })
     await reload()
   }
+
   const date = today(config.zone),
     d = s ? dueFor(s, date) : null
+
   return (
     <List
       navigationTitle={s?.name || '订阅详情'}
       navigationBarTitleDisplayMode="inline"
       onAppear={() => {
         gate.active = true
-        reload()
+        void reload()
       }}
       onDisappear={() => {
         gate.active = false
@@ -140,37 +149,54 @@ export function Detail({ id, home }: { id: string; home?: () => any }) {
       {s ? (
         <>
           <Section>
-            <VStack alignment="leading" spacing={16} padding={{ vertical: 12 }}>
-              <HStack spacing={12}>
-                <SubscriptionIcon s={s} size={54} />
+            <VStack alignment="leading" spacing={14} padding={{ vertical: 8 }}>
+              <HStack spacing={14}>
+                <SubscriptionIcon s={s} size={56} />
                 <VStack
                   alignment="leading"
-                  spacing={6}
+                  spacing={5}
                   frame={{ maxWidth: 'infinity', alignment: 'leading' }}
                 >
                   <Text
-                    font={23}
-                    fontWeight="semibold"
+                    font={22}
+                    fontWeight="bold"
                     foregroundStyle={palette.ink}
                   >
                     {s.name}
                   </Text>
-                  <Text foregroundStyle={palette.muted}>
-                    {cycleLabel(s)} · {statuses[s.status]}
-                  </Text>
+                  <HStack spacing={6}>
+                    <BadgePill
+                      label={statuses[s.status]}
+                      fg={s.status === 'active' ? palette.green : s.status === 'trial' ? palette.amber : palette.secondary}
+                      bg={s.status === 'active' ? palette.greenSoft : s.status === 'trial' ? palette.amberSoft : palette.wash}
+                      font={10.5}
+                    />
+                    <Text font={12.5} foregroundStyle={palette.secondary}>
+                      {cycleLabel(s)}
+                    </Text>
+                  </HStack>
                 </VStack>
               </HStack>
-              <VStack alignment="leading" spacing={8}>
-                <SubscriptionPrice s={s} font={23} />
-                <Text
-                  font={13}
-                  fontWeight="semibold"
-                  foregroundStyle={palette.ink}
-                >
-                  {dueLabel(d)}
-                  {d ? ` · ${dueTypes[d.type]}` : ''}
-                </Text>
-              </VStack>
+              <HStack
+                spacing={10}
+                padding={12}
+                frame={{ maxWidth: 'infinity', alignment: 'leading' }}
+                background={palette.wash}
+                clipShape={{ type: 'rect', cornerRadius: 14 }}
+              >
+                <SubscriptionPrice s={s} font={22} />
+                <Spacer />
+                {d ? (
+                  <VStack alignment="trailing" spacing={4}>
+                    <BadgePill label={dueLabel(d)} fg={tone(d)} bg={toneSoft(d)} font={11} />
+                    <Text font={11.5} foregroundStyle={palette.secondary} monospacedDigit>
+                      {d.date} · {dueTypes[d.type]}
+                    </Text>
+                  </VStack>
+                ) : (
+                  <Text font={12} foregroundStyle={palette.muted}>无待办日期</Text>
+                )}
+              </HStack>
               {!ready ? (
                 <Text font={11} foregroundStyle={palette.muted}>
                   列表快照 · 正在读取完整详情

@@ -32,7 +32,9 @@ export interface Config {
   days: number
   zone: string
   revision: string
+  refreshMinutes?: number
 }
+export const refreshIntervals = [15, 30, 60, 120] as const
 export interface Subscription {
   id: string
   name: string
@@ -323,6 +325,7 @@ export function defaultConfig(): Config {
     days: 30,
     zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai',
     revision: 'initial',
+    refreshMinutes: 30,
   }
 }
 export function parseConfig(raw: unknown): Config {
@@ -341,6 +344,9 @@ export function parseConfig(raw: unknown): Config {
     days: [7, 14, 30, 60, 90].includes(r.days) ? r.days : 30,
     zone,
     revision: typeof r.revision === 'string' ? r.revision : 'initial',
+    refreshMinutes: refreshIntervals.includes(Number(r.refreshMinutes) as (typeof refreshIntervals)[number])
+      ? Number(r.refreshMinutes)
+      : 30,
   }
 }
 export function newSubscription(date: string): Subscription {

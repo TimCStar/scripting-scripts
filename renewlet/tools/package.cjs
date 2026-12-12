@@ -23,7 +23,7 @@ const runtime = fs
 const payload = Object.fromEntries(
   runtime.map((n) => [n, new Uint8Array(fs.readFileSync(path.join(root, n)))]),
 )
-for (const name of ['index.tsx', 'widget.tsx', 'script.json'])
+for (const name of ['index.tsx', 'widget.tsx', 'app_intents.tsx', 'script.json'])
   assert(name in payload)
 function collect(dir, prefix = '', result = {}) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

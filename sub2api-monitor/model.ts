@@ -9,7 +9,8 @@ export type AccountView = {
   estimate: string; fetchedAt: string; readStartedAt?: string; requestErrors?: string[]; error?: string
 }
 export type Config = { version: 1; baseURL: string; accountIDs: number[]; demo: boolean; refreshMinutes: number; staleMinutes: number; revision?:string; displayNames?:Record<string,string>; fiveHourVisibility?:Record<string,'auto'|'show'|'hide'>; referenceCaps?: Record<string, {fiveHour?:number;sevenDay?:number}> }
-export const DEFAULT_CONFIG: Config = { version: 1, baseURL: '', accountIDs: [], demo: true, refreshMinutes: 20, staleMinutes: 60 }
+export const DEFAULT_CONFIG: Config = { version: 1, baseURL: '', accountIDs: [], demo: true, refreshMinutes: 15, staleMinutes: 60 }
+export const REFRESH_INTERVALS = [5, 15, 20, 30, 60] as const
 export const CACHE_VERSION = 2
 /** Calendar-day identity in the device IANA timezone. No UTC/server-day fallback. */
 export function localDay(now=Date.now(),timeZone?:string):{date:string;timeZone:string}|null {
@@ -130,7 +131,8 @@ export function validateConfig(value: unknown): Config {
   if (v.demo === true) return { ...DEFAULT_CONFIG }
   const baseURL = normalizeBaseURL(String(v.baseURL || ''))
   const accountIDs = parseIDs(Array.isArray(v.accountIDs) ? v.accountIDs.join(',') : '')
-  return {version:1,baseURL,accountIDs,demo:false,refreshMinutes:20,staleMinutes:60,revision:typeof v.revision==='string'?v.revision:'0',displayNames:validatedDisplayNames(v.displayNames),fiveHourVisibility:validatedFiveHourVisibility(v.fiveHourVisibility)}
+  const refreshMinutes = REFRESH_INTERVALS.includes(Number(v.refreshMinutes) as (typeof REFRESH_INTERVALS)[number]) ? Number(v.refreshMinutes) : 15
+  return {version:1,baseURL,accountIDs,demo:false,refreshMinutes,staleMinutes:60,revision:typeof v.revision==='string'?v.revision:'0',displayNames:validatedDisplayNames(v.displayNames),fiveHourVisibility:validatedFiveHourVisibility(v.fiveHourVisibility)}
 }
 export function makeDemo(now = Date.now()): AccountView[] {
   const sample = new Date(now - 5 * 60_000).toISOString()
@@ -231,9 +233,10 @@ function validatedFiveHourVisibility(value:unknown):Record<string,'auto'|'show'|
 /** Never surface a response body, URL, credential, or arbitrary thrown message. */
 export function safeRequestError(error:unknown):string {
   const message=error instanceof Error?error.message:''
-  if(['管理凭证失效或权限不足','接口或账号不存在','服务器返回格式不兼容','接口版本或权限不兼容','账号响应不匹配'].includes(message))return message
+  if(['管理凭证失效或权限不足','接口或账号不存在','服务器返回格式不兼容','服务器返回非 JSON 响应','接口版本或权限不兼容','账号响应不匹配','重定向被拒绝'].includes(message))return message
   if(/^服务器暂不可用（[1-5][0-9]{2}）$/.test(message))return message
   if(error instanceof Error&&error.name==='TimeoutError'||/timeout|timed\s*out|超时/i.test(message))return '网络请求超时'
+  if(error instanceof SyntaxError)return '服务器返回非 JSON 响应'
   return '网络连接失败'
 }
 

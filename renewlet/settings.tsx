@@ -25,9 +25,11 @@ import {
 import {
   normalizeURL,
   today,
+  refreshIntervals,
   type Config,
   type Mode,
   type Family,
+  type Subscription,
 } from './model'
 import {
   RenewletClient,
@@ -38,12 +40,14 @@ import {
 } from './client'
 import { palette } from './ui'
 import { IconDiagnostics } from './icon-diagnostics'
+
 export function Settings() {
   const [original] = useState(readConfig),
     [url, setURL] = useState(original.baseURL),
     [mode, setMode] = useState<Mode>(original.mode),
     [days, setDays] = useState(original.days),
     [zone, setZone] = useState(original.zone),
+    [refreshMinutes, setRefreshMinutes] = useState(original.refreshMinutes || 30),
     [email, setEmail] = useState(''),
     [password, setPassword] = useState(''),
     [message, setMessage] = useState(
@@ -52,26 +56,38 @@ export function Settings() {
     [busy, setBusy] = useState(false),
     [gate] = useState(() => ({ busy: false })),
     dismiss = Navigation.useDismiss()
-  function draft(): Config {
+
+  function draft(newLogin: boolean): Config {
     try {
       today(zone)
     } catch {
       throw new ClientError('时区无效，请输入 IANA 时区，例如 Asia/Shanghai')
     }
+    const baseURL = mode === 'demo' && !url.trim() ? '' : normalizeURL(url)
+    const keepRevision =
+      !newLogin &&
+      original.mode === mode &&
+      original.baseURL === baseURL &&
+      !!original.revision &&
+      original.revision !== 'invalid'
     return {
-      baseURL: mode === 'demo' && !url.trim() ? '' : normalizeURL(url),
+      baseURL,
       mode,
       days,
       zone,
-      revision: Date.now() + '-' + Math.random().toString(36).slice(2),
+      refreshMinutes,
+      revision: keepRevision
+        ? original.revision
+        : Date.now() + '-' + Math.random().toString(36).slice(2),
     }
   }
+
   async function connect(newLogin: boolean) {
     if (gate.busy) return
     gate.busy = true
     setBusy(true)
     try {
-      const c = draft()
+      const c = draft(newLogin)
       let secret: Credential | undefined
       if (mode === 'public' && newLogin) {
         const token = await Dialog.prompt({
@@ -112,14 +128,21 @@ export function Settings() {
           secret = await cl.verify(result.ticket, code, method)
         } else secret = result.credential
       }
+      let verifiedSubscriptions: Subscription[] | undefined
       if (mode !== 'demo') {
         secret = secret || credential(c) || undefined
-        if (!secret)
+        if (!secret) {
           throw new ClientError('请先连接或登录，切换站点不能复用原站凭证')
-        await new RenewletClient(c.baseURL, secret, fetch as Fetcher).list()
+        }
+        verifiedSubscriptions = await new RenewletClient(
+          c.baseURL,
+          secret,
+          fetch as Fetcher,
+          { retryTransient: true },
+        ).list()
       }
-      saveConnection(c, secret)
-      setMessage('已保存，组件已请求更新。')
+      saveConnection(c, secret, verifiedSubscriptions)
+      setMessage('已保存并完成同步，小组件已立即更新。')
       dismiss()
     } catch (e) {
       setMessage(
@@ -134,6 +157,7 @@ export function Settings() {
       setBusy(false)
     }
   }
+
   async function logout(localOnly = false) {
     if (gate.busy) return
     if (
@@ -158,6 +182,7 @@ export function Settings() {
       setBusy(false)
     }
   }
+
   return (
     <Form
       navigationTitle="连接与组件"
@@ -232,17 +257,16 @@ export function Settings() {
           action={() => connect(false)}
           disabled={busy}
         />
-        <Text font={12} foregroundStyle={palette.muted}>
+        <Text font={12} foregroundStyle={palette.secondary}>
           {message}
         </Text>
       </Section>
       <Section
-        header={<Text>续订窗口</Text>}
+        header={<Text>续订窗口与同步</Text>}
         footer={
           <Text>
             组件只显示进行中 /
-            试用中的未来项目。永久买断、暂停、取消和已到期记录不挤占组件；逾期账单在主列表单独筛选。组件约
-            30 分钟申请刷新，具体时间由 iOS 决定。
+            试用中的未来项目，修改偏好不会清空已有图标与缓存。可点击小组件右上角按钮立即同步；同步失败后约 5 分钟自动快速重试。
           </Text>
         }
       >
@@ -254,6 +278,17 @@ export function Settings() {
           {[7, 14, 30, 60, 90].map((n) => (
             <Text key={n} tag={n}>
               {n} 天
+            </Text>
+          ))}
+        </Picker>
+        <Picker
+          title="组件申请刷新间隔"
+          value={refreshMinutes}
+          onChanged={(v) => setRefreshMinutes(Number(v))}
+        >
+          {refreshIntervals.map((m) => (
+            <Text key={m} tag={m}>
+              {m} 分钟
             </Text>
           ))}
         </Picker>

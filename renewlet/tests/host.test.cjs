@@ -126,13 +126,14 @@ test('a stalled Home Screen request presents the saved snapshot after the deadli
   let deadline,
     cleared = false
   h.globals.setTimeout = (fn, ms) => {
-    assert.equal(ms, 8000)
-    deadline = fn
-    return 7
+    if (ms === 8000) {
+      deadline = fn
+      return 7
+    }
+    return 99
   }
   h.globals.clearTimeout = (id) => {
-    assert.equal(id, 7)
-    cleared = true
+    if (id === 7) cleared = true
   }
   h.bridge.useState = () => {
     throw Error('Widgets must render without state hooks')
@@ -186,10 +187,9 @@ test('a successful widget sync clears its deadline and does not fetch optional d
     expiresAt: '2099-01-01',
   })
   let cleared = false
-  h.globals.setTimeout = () => 9
+  h.globals.setTimeout = (_fn, ms) => (ms === 8000 ? 9 : 99)
   h.globals.clearTimeout = (id) => {
-    assert.equal(id, 9)
-    cleared = true
+    if (id === 9) cleared = true
   }
   h.load('widget.tsx')
   await h.globals.completion
@@ -389,4 +389,58 @@ test('editor allows typing comma-separated tags and negative reminder sentinels 
   await page.render().props.toolbar.confirmationAction.props.action()
   assert.equal(saved.tags.join('|'), 'one|two')
   assert.equal(saved.reminderDays, -2)
+})
+test('RefreshRenewletIntent syncs with intent handoff so subsequent widget render skips double-fetch', async () => {
+  const c = {
+    baseURL: 'https://example.test',
+    mode: 'public',
+    days: 30,
+    zone: 'Asia/Shanghai',
+    revision: 'intent-rev',
+    refreshMinutes: 30,
+  }
+  let calls = 0
+  const h = harness({
+    config: c,
+    family: 'systemMedium',
+    width: 329,
+    height: 155,
+    fetcher: async () => {
+      calls++
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, data: { subscriptions: [], nextCursor: null } }),
+      }
+    },
+  })
+  const state = h.load('state.ts')
+  state.saveConnection(c, { mode: 'public', token: 'tok' })
+  const intent = h.load('app_intents.tsx').RefreshRenewletIntent()
+  await intent.definition.perform()
+  assert.equal(calls, 1)
+  assert.equal(h.result.reloads, 2)
+  h.load('widget.tsx')
+  await h.globals.completion
+  assert.equal(calls, 1, 'Widget reuses clean <10s intent handoff without double-fetching')
+  assert.ok(walk(h.result.view).some((n) => n.type === 'Button' && n.props.intent?.definition?.name === 'RefreshRenewletIntent'))
+})
+test('preference-only save preserves cached subscriptions and revision', () => {
+  const c = {
+    baseURL: 'https://example.test',
+    mode: 'public',
+    days: 30,
+    zone: 'Asia/Shanghai',
+    revision: 'stable-rev',
+    refreshMinutes: 30,
+  }
+  const h = harness({ config: c })
+  const state = h.load('state.ts')
+  const m = h.load('model.ts')
+  const sub = { ...m.newSubscription('2026-10-01'), id: 's1', name: 'Kept' }
+  state.saveConnection(c, { mode: 'public', token: 'tok' }, [sub])
+  assert.equal(state.initial(c).subscriptions.length, 1)
+  // Saving preference change with same revision & no new secret keeps cache intact.
+  state.saveConnection({ ...c, days: 60, refreshMinutes: 15 })
+  assert.equal(state.initial({ ...c, days: 60, refreshMinutes: 15 }).subscriptions[0].name, 'Kept')
 })

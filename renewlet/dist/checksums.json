@@ -1,12 +1,12 @@
 {
   "Renewlet.scripting": {
-    "sha256": "017b041e825db49fa11d58cc6123ea607a486ff691a95609a96f5cda9ccf16c6",
-    "bytes": 66082,
-    "files": 23
+    "sha256": "d54d6e75128ecdfe18476d4ff013bf978f1258c095d0d3e3e2f9bc2eda50369f",
+    "bytes": 71217,
+    "files": 24
   },
   "Renewlet-source.zip": {
-    "sha256": "a1926fd8978d1a6c22a912f9e8491201b5dd37d1f605904d3e7347cd7d968880",
-    "bytes": 414723,
-    "files": 40
+    "sha256": "66318939c6f47024afdb6ebed7c7dfbe808897a3773a46321077a9c890989c79",
+    "bytes": 830552,
+    "files": 41
   }
 }

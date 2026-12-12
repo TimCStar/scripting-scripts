@@ -110,7 +110,7 @@ test('storage failure preserves visible successful response and reports limitati
   a.match(result.notice, /缓存保存失败/)
   a.equal(h.data.get(s.CACHE_KEY), undefined)
 })
-test('App Intent ignores stale revision and otherwise refreshes before reloading widgets', async () => {
+test('App Intent recovers from stale revision using current config and skips favicon/history on small widgets', async () => {
   const { h, c } = setup()
   const count = fetcher(h),
     intent = h.load('app_intents.tsx').RefreshKomariIntent({
@@ -118,11 +118,47 @@ test('App Intent ignores stale revision and otherwise refreshes before reloading
       parameter: 'n1',
       revision: 'r0',
     })
+  // Stale revision falls back to current server config & reloads widgets cleanly.
   await intent.definition.perform(intent.params)
-  a.equal(count(), 0)
-  await intent.definition.perform({ ...intent.params, revision: c.revision })
-  a.equal(count(), 5)
+  a.equal(count(), 3) // getNodes + getNodesLatestStatus + getPublicInfo (no favicon, no history on small)
   a.equal(h.result.reloads, 1)
+  // Large widget with current revision fetches history too (still no favicon inside WidgetKit).
+  await intent.definition.perform({ family: 'systemLarge', parameter: 'n1', revision: c.revision })
+  a.equal(count(), 7)
+  a.equal(h.result.reloads, 2)
+})
+test('widget reuses clean <10s intent handoff without redundant double-fetch and fills missing status totals from node metadata', async () => {
+  const { h, c, s } = setup({ family: 'systemMedium', width: 329, height: 155 })
+  let calls = 0
+  h.bridge.fetch = async (_url, init) => {
+    calls++
+    a.equal(await init.handleRedirect({ url: 'https://evil.invalid/' }), null)
+    const same = await init.handleRedirect({ url: 'https://example.com/api/rpc2' })
+    a.equal(same.url, 'https://example.com/api/rpc2')
+    a.match(init.headers['Cache-Control'], /no-cache/)
+    const r = JSON.parse(init.body)
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        jsonrpc: '2.0',
+        id: r.id,
+        result:
+          r.method === 'common:getNodes'
+            ? { n1: { uuid: 'n1', name: 'BackfillNode', mem_total: 1000, disk_total: 2000 } }
+            : r.method === 'common:getNodesLatestStatus'
+              ? { n1: { cpu: 25, ram: 500, disk: 1000, online: true, time: new Date().toISOString() } }
+              : { sitename: '云端' },
+      }),
+    }
+  }
+  const snap = await s.refresh(c, 'systemMedium', '', false, { source: 'intent' })
+  a.equal(snap.nodes[0].status.memory, 50)
+  a.equal(snap.nodes[0].status.disk, 50)
+  const beforeCalls = calls
+  h.load('widget.tsx')
+  await h.globals.completion
+  a.equal(calls, beforeCalls, 'Widget renders immediately from <10s intent handoff without double-fetching')
 })
 for (const family of ['systemSmall', 'systemMedium', 'systemLarge'])
   for (

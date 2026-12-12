@@ -130,3 +130,28 @@ test('native login extracts only session and CSRF cookies, MFA is a separate exc
   assert.equal(cred.csrf, 'csrf')
   assert.equal('tracking' in cred, false)
 })
+test('same-origin HTTPS GET redirects are allowed while cross-origin redirects are rejected; sliding cookies persist', async () => {
+  let updated = null
+  const h = harness()
+  const m = h.load('model.ts')
+  const client = new (h.load('client.ts').RenewletClient)(
+    'https://example.test/sub',
+    { mode: 'session', session: 'old-s', csrf: 'old-c', expiresAt: '2099-01-01T00:00:00Z' },
+    async (_url, init) => {
+      assert.equal(await init.handleRedirect({ url: 'https://evil.invalid/steal' }), null)
+      const same = await init.handleRedirect({ url: 'https://example.test/sub/api/app/subscriptions?limit=100' })
+      assert.equal(same.url, 'https://example.test/sub/api/app/subscriptions?limit=100')
+      assert.match(init.headers['Cache-Control'], /no-cache/)
+      return reply(
+        { subscriptions: [{ ...m.newSubscription('2026-10-10'), id: 'x', name: 'X' }], nextCursor: null },
+        200,
+        [{ name: 'renewlet_session', value: 'rotated-s' }],
+      )
+    },
+    { onCredentialUpdated: (c) => { updated = c } },
+  )
+  const list = await client.list()
+  assert.equal(list.length, 1)
+  assert.equal(updated.session, 'rotated-s')
+  assert.equal(updated.csrf, 'old-c')
+})

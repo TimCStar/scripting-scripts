@@ -3,6 +3,7 @@ import {
   Section,
   VStack,
   HStack,
+  Spacer,
   Text,
   Picker,
   Button,
@@ -29,6 +30,7 @@ import {
 import {
   palette,
   StatusBadge,
+  StatusPill,
   Reading,
   Resource,
   Trend,
@@ -174,28 +176,30 @@ export function Detail({ id, home }: { id: string; home?: () => JSX.Element }) {
         <>
           <Section>
             <VStack alignment="leading" spacing={12} padding={{ vertical: 8 }}>
-              <HStack>
+              <HStack spacing={8}>
                 <Text
-                  font={11}
-                  foregroundStyle={palette.muted}
+                  font={12}
+                  foregroundStyle={palette.secondary}
                 >{`${n.region} / ${n.group}`}</Text>
-                <StatusBadge node={n} cached={m.snapshot.cached} />
+                <Spacer />
+                <StatusBadge node={n} cached={m.snapshot.cached} pill />
               </HStack>
-              <Text
+              <StatusPill
+                label={m.liveNote}
+                fg={m.error ? palette.red : m.snapshot.cached ? palette.amber : palette.teal}
+                bg={m.error ? palette.redSoft : m.snapshot.cached ? palette.amberSoft : palette.tealSoft}
                 font={10}
-                foregroundStyle={m.error ? palette.red : palette.teal}
-              >
-                {m.liveNote}
-              </Text>
+              />
               <ProbeReading node={n} />
               <TrafficMeter node={n} />
-              <HStack spacing={16}>
+              <HStack spacing={8}>
                 <Reading
                   title="CPU 使用率"
                   value={percent(s?.cpu ?? null)}
-                  accent
+                  tone={palette.blue}
+                  card
                 />
-                <Reading title="持续运行" value={uptime(s?.uptime ?? null)} />
+                <Reading title="持续运行" value={uptime(s?.uptime ?? null)} card />
               </HStack>
               <UpdateNote
                 time={s?.time || m.snapshot.fetchedAt}
@@ -210,9 +214,9 @@ export function Detail({ id, home }: { id: string; home?: () => JSX.Element }) {
             ) : null}
           </Section>
           <Section header={<Text>网络流动</Text>}>
-            <HStack spacing={16}>
-              <Reading title="↓ 下载" value={speed(s?.down ?? null)} />
-              <Reading title="↑ 上传" value={speed(s?.up ?? null)} accent />
+            <HStack spacing={8}>
+              <Reading title="↓ 下载" value={speed(s?.down ?? null)} tone={palette.blue} card />
+              <Reading title="↑ 上传" value={speed(s?.up ?? null)} tone={palette.teal} card />
             </HStack>
             <Fact
               title="累计下载 / 上传"

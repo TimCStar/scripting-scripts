@@ -63,7 +63,12 @@ function harness({
       prompt: async () => null,
       actionSheet: async () => 0,
     },
+    AppIntentManager: {
+      register: (d) => (p) => ({ definition: d, params: p }),
+    },
+    AppIntentProtocol: { AppIntent: 'AppIntent' },
     useState: (x) => [typeof x === 'function' ? x() : x, () => {}],
+    useEffect: () => {},
     fetch:
       fetcher ||
       (() => {
@@ -123,6 +128,7 @@ function harness({
     URL,
     Intl,
     console,
+    AbortController,
     setTimeout,
     clearTimeout,
     Storage: {

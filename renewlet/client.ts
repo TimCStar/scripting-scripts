@@ -4,6 +4,7 @@ import {
   parseSubscription,
   type Subscription,
 } from './model'
+
 export interface Credential {
   mode: 'public' | 'session'
   token?: string
@@ -11,12 +12,23 @@ export interface Credential {
   csrf?: string
   expiresAt?: string
 }
+
+export interface RedirectRequest {
+  url: string
+  method?: string
+  headers?: Record<string, string>
+  body?: unknown
+  cookies?: unknown[]
+}
+
 export interface Reply {
   ok: boolean
   status: number
   cookies?: { name: string; value: string }[]
+  headers?: Record<string, string> | { get?: (name: string) => string | null }
   json(): Promise<unknown>
 }
+
 export type Fetcher = (
   url: string,
   init: {
@@ -24,87 +36,245 @@ export type Fetcher = (
     headers: Record<string, string>
     body?: string
     timeout: number
-    handleRedirect: () => Promise<null>
+    signal?: AbortSignal
+    handleRedirect: (redirect?: RedirectRequest) => Promise<RedirectRequest | null>
   },
 ) => Promise<Reply>
-export class ClientError extends Error {}
-export function errorMessage(e: unknown): string {
-  return e instanceof ClientError
-    ? e.message
-    : '连接或数据校验失败，请检查网络和站点版本'
+
+export interface ClientOptions {
+  timeoutSeconds?: number
+  retryTransient?: boolean
+  signal?: AbortSignal
+  onCredentialUpdated?: (credential: Credential) => void
 }
+
+export class ClientError extends Error {
+  readonly status?: number
+  readonly retryable?: boolean
+  constructor(message: string, opts?: { status?: number; retryable?: boolean }) {
+    super(message)
+    this.status = opts?.status
+    this.retryable = opts?.retryable
+  }
+}
+
+export function errorMessage(e: unknown): string {
+  if (e instanceof ClientError) return e.message
+  if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+    return '请求超时，请检查网络或服务器'
+  }
+  if (e instanceof SyntaxError) {
+    return '服务器返回非 JSON 响应，请检查地址或站点验证'
+  }
+  return '连接或数据校验失败，请检查网络和站点版本'
+}
+
+function timeoutError(seconds: number): ClientError {
+  const err = new ClientError(`请求超时（${seconds} 秒），请检查网络或服务器`)
+  err.name = 'TimeoutError'
+  return err
+}
+
+/** Bound both native fetch and JSON decoding so stalled connections never freeze the UI or widget. */
+export async function withTimeout<T>(
+  operation: (signal?: AbortSignal) => Promise<T>,
+  seconds: number,
+  outerSignal?: AbortSignal,
+): Promise<T> {
+  if (outerSignal?.aborted) throw timeoutError(seconds)
+  const controller = typeof AbortController === 'function' ? new AbortController() : undefined
+  const onOuterAbort = () => controller?.abort()
+  outerSignal?.addEventListener?.('abort', onOuterAbort, { once: true })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      operation(controller?.signal),
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => {
+          controller?.abort()
+          reject(timeoutError(seconds))
+        }, Math.max(100, seconds * 1000))
+      }),
+      ...(outerSignal
+        ? [new Promise<T>((_, reject) => {
+            outerSignal.addEventListener?.('abort', () => reject(timeoutError(seconds)), { once: true })
+          })]
+        : []),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+    outerSignal?.removeEventListener?.('abort', onOuterAbort)
+  }
+}
+
+function sameOriginRedirect(baseURL: string, method: string, headers: Record<string, string>) {
+  const baseOrigin = new URL(baseURL).origin
+  let hops = 0
+  return async (redirect?: RedirectRequest): Promise<RedirectRequest | null> => {
+    if (!redirect || typeof redirect.url !== 'string') return null
+    if (method !== 'GET' || ++hops > 3) return null
+    try {
+      const target = new URL(redirect.url, baseURL)
+      if (target.protocol !== 'https:' || target.origin !== baseOrigin) return null
+      return { ...redirect, method: 'GET', headers: { ...headers }, body: undefined }
+    } catch {
+      return null
+    }
+  }
+}
+
+function extractCookies(response: Reply): { name: string; value: string }[] {
+  if (Array.isArray(response.cookies) && response.cookies.length) return response.cookies
+  const hdrs = response.headers
+  let raw = ''
+  if (hdrs && typeof (hdrs as { get?: unknown }).get === 'function') {
+    raw = (hdrs as { get: (k: string) => string | null }).get('set-cookie') || ''
+  } else if (hdrs && typeof hdrs === 'object') {
+    for (const [k, v] of Object.entries(hdrs)) {
+      if (k.toLowerCase() === 'set-cookie' && typeof v === 'string') raw = v
+    }
+  }
+  if (!raw) return []
+  const result: { name: string; value: string }[] = []
+  for (const name of ['renewlet_session', 'renewlet_csrf']) {
+    const match = new RegExp(`(?:^|,\\s*)${name}=([^;\\s,]+)`).exec(raw)
+    if (match) result.push({ name, value: match[1] })
+  }
+  return result
+}
+
 export class RenewletClient {
   readonly baseURL: string
   constructor(
     baseURL: string,
     readonly credential: Credential | null,
     readonly fetcher: Fetcher,
+    readonly options: ClientOptions = {},
   ) {
     this.baseURL = normalizeURL(baseURL)
   }
+
+  private async requestOnce(
+    path: string,
+    method: string,
+    body: unknown,
+    anonymous: boolean,
+  ): Promise<{ data: Record<string, any>; response: Reply }> {
+    const c = anonymous ? null : this.credential
+    const timeoutSeconds = this.options.timeoutSeconds ?? 12
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Renewlet-Locale': 'zh-CN',
+      'Cache-Control': 'no-cache, no-store, max-age=0',
+      Pragma: 'no-cache',
+    }
+    if (c?.mode === 'public') {
+      if (method !== 'GET' || !path.startsWith('/api/public/v1/')) {
+        throw new ClientError('Public API Token 仅可读取，请在设置中登录后编辑')
+      }
+      if (!c.token || /[\r\n]/.test(c.token)) {
+        throw new ClientError('请保存有效的 Public API Token')
+      }
+      headers.Authorization = 'Bearer ' + c.token
+    } else if (c?.mode === 'session') {
+      if (!c.session || !c.csrf || /[;\s]/.test(c.session + c.csrf)) {
+        throw new ClientError('请重新登录 Renewlet')
+      }
+      if (
+        !c.expiresAt ||
+        Date.parse(c.expiresAt) <= Date.now() ||
+        !Number.isFinite(Date.parse(c.expiresAt))
+      ) {
+        throw new ClientError('登录会话已过期，请重新登录')
+      }
+      headers.Cookie = `renewlet_session=${c.session}; renewlet_csrf=${c.csrf}`
+      if (method !== 'GET') headers['X-Renewlet-CSRF'] = c.csrf
+    } else if (!anonymous) {
+      throw new ClientError('尚未连接，请打开设置')
+    }
+    if (method !== 'GET') headers.Origin = new URL(this.baseURL).origin
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
+
+    return withTimeout(async (signal) => {
+      const response = await this.fetcher(this.baseURL + path, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        timeout: timeoutSeconds,
+        signal,
+        handleRedirect: sameOriginRedirect(this.baseURL, method, headers),
+      })
+      // Never surface arbitrary server text: it may contain credentials or proxy diagnostics.
+      if (!response.ok) {
+        throw new ClientError(
+          response.status === 401
+            ? '凭证无效或已过期，请重新登录 / 检查 Token'
+            : response.status === 403
+              ? '访问被拒绝：检查 CSRF、站点权限或 Turnstile 设置'
+              : response.status === 404
+                ? '接口不存在：需要兼容 Renewlet 0.3.30 的站点'
+                : response.status === 429
+                  ? '请求过于频繁，请稍后再试'
+                  : response.status >= 500
+                    ? 'Renewlet 服务器暂不可用'
+                    : `请求未成功（HTTP ${response.status}）`,
+          { status: response.status, retryable: response.status === 502 || response.status === 504 },
+        )
+      }
+      const raw = object(await response.json())
+      if (raw.ok !== true || !raw.data || typeof raw.data !== 'object') {
+        throw new ClientError('响应格式不兼容，请检查站点版本')
+      }
+      // Capture sliding session cookie renewal from authenticated responses.
+      if (c?.mode === 'session' && this.options.onCredentialUpdated) {
+        const cookies = extractCookies(response)
+        const nextSession = cookies.find((x) => x.name === 'renewlet_session')?.value
+        const nextCsrf = cookies.find((x) => x.name === 'renewlet_csrf')?.value
+        const nextExpires = object(object(raw.data).session).expiresAt
+        if (
+          (nextSession && nextSession !== c.session) ||
+          (nextCsrf && nextCsrf !== c.csrf) ||
+          (typeof nextExpires === 'string' && Number.isFinite(Date.parse(nextExpires)) && nextExpires !== c.expiresAt)
+        ) {
+          this.options.onCredentialUpdated({
+            mode: 'session',
+            session: nextSession || c.session,
+            csrf: nextCsrf || c.csrf,
+            expiresAt: typeof nextExpires === 'string' && Number.isFinite(Date.parse(nextExpires)) ? nextExpires : c.expiresAt,
+          })
+        }
+      }
+      return { data: object(raw.data), response }
+    }, timeoutSeconds, this.options.signal)
+  }
+
   private async request(
     path: string,
     method = 'GET',
     body?: unknown,
     anonymous = false,
   ): Promise<{ data: Record<string, any>; response: Reply }> {
-    const c = anonymous ? null : this.credential
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-      'X-Renewlet-Locale': 'zh-CN',
+    try {
+      return await this.requestOnce(path, method, body, anonymous)
+    } catch (e) {
+      const canRetry =
+        this.options.retryTransient === true &&
+        method === 'GET' &&
+        !this.options.signal?.aborted &&
+        ((e instanceof ClientError && e.retryable === true) || e instanceof TypeError)
+      if (!canRetry) throw e
+      await new Promise((r) => setTimeout(r, 250))
+      if (this.options.signal?.aborted) throw timeoutError(this.options.timeoutSeconds ?? 12)
+      return this.requestOnce(path, method, body, anonymous)
     }
-    if (c?.mode === 'public') {
-      if (method !== 'GET' || !path.startsWith('/api/public/v1/'))
-        throw new ClientError('Public API Token 仅可读取，请在设置中登录后编辑')
-      if (!c.token || /[\r\n]/.test(c.token))
-        throw new ClientError('请保存有效的 Public API Token')
-      headers.Authorization = 'Bearer ' + c.token
-    } else if (c?.mode === 'session') {
-      if (!c.session || !c.csrf || /[;\s]/.test(c.session + c.csrf))
-        throw new ClientError('请重新登录 Renewlet')
-      if (
-        !c.expiresAt ||
-        Date.parse(c.expiresAt) <= Date.now() ||
-        !Number.isFinite(Date.parse(c.expiresAt))
-      )
-        throw new ClientError('登录会话已过期，请重新登录')
-      headers.Cookie = `renewlet_session=${c.session}; renewlet_csrf=${c.csrf}`
-      if (method !== 'GET') headers['X-Renewlet-CSRF'] = c.csrf
-    } else if (!anonymous) throw new ClientError('尚未连接，请打开设置')
-    if (method !== 'GET') headers.Origin = new URL(this.baseURL).origin
-    if (body !== undefined) headers['Content-Type'] = 'application/json'
-    const response = await this.fetcher(this.baseURL + path, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      timeout: 15,
-      handleRedirect: async () => null,
-    })
-    // Never surface arbitrary server text: it may contain credentials or proxy diagnostics.
-    if (!response.ok)
-      throw new ClientError(
-        response.status === 401
-          ? '凭证无效或已过期，请重新登录 / 检查 Token'
-          : response.status === 403
-            ? '访问被拒绝：检查 CSRF、站点权限或 Turnstile 设置'
-            : response.status === 404
-              ? '接口不存在：需要兼容 Renewlet 0.3.30 的站点'
-              : response.status === 429
-                ? '请求过于频繁，请稍后再试'
-                : response.status >= 500
-                  ? 'Renewlet 服务器暂不可用'
-                  : `请求未成功（HTTP ${response.status}）`,
-      )
-    const raw = object(await response.json())
-    if (raw.ok !== true || !raw.data || typeof raw.data !== 'object')
-      throw new ClientError('响应格式不兼容，请检查站点版本')
-    return { data: object(raw.data), response }
   }
+
   private prefix() {
     return this.credential?.mode === 'public'
       ? '/api/public/v1/subscriptions'
       : '/api/app/subscriptions'
   }
+
   async list(): Promise<Subscription[]> {
     const result: Subscription[] = [],
       ids = new Set<string>(),
@@ -119,8 +289,9 @@ export class RenewletClient {
       if (
         !Array.isArray(data.subscriptions) ||
         !(data.nextCursor === null || typeof data.nextCursor === 'string')
-      )
+      ) {
         throw new ClientError('分页响应格式不兼容')
+      }
       for (const row of data.subscriptions) {
         const s = parseSubscription(row)
         if (!ids.has(s.id)) {
@@ -129,13 +300,15 @@ export class RenewletClient {
         }
       }
       if (data.nextCursor === null) return result
-      if (!data.nextCursor || cursors.has(data.nextCursor))
+      if (!data.nextCursor || cursors.has(data.nextCursor)) {
         throw new ClientError('服务器返回了重复分页游标，请重试')
+      }
       cursor = data.nextCursor
       cursors.add(cursor!)
     }
     throw new ClientError('订阅分页过多，请使用网页查看')
   }
+
   async detail(id: string): Promise<Subscription> {
     if (!id) throw new ClientError('订阅 ID 不能为空')
     const { data } = await this.request(
@@ -143,14 +316,16 @@ export class RenewletClient {
     )
     return parseSubscription(data.subscription)
   }
+
   async displayConfig(): Promise<{
     categories: unknown[]
     paymentMethods: unknown[]
   }> {
     const { data } = await this.request('/api/app/custom-config')
     const config = object(data.config)
-    if (!Array.isArray(config.categories))
+    if (!Array.isArray(config.categories)) {
       throw new ClientError('分类配置格式不兼容')
+    }
     return {
       categories: config.categories.slice(0, 200),
       paymentMethods: Array.isArray(config.paymentMethods)
@@ -158,12 +333,14 @@ export class RenewletClient {
         : [],
     }
   }
+
   async save(
     id: string | null,
     payload: Record<string, unknown>,
   ): Promise<Subscription> {
-    if (this.credential?.mode !== 'session')
+    if (this.credential?.mode !== 'session') {
       throw new ClientError('添加或编辑需要登录会话')
+    }
     const { data } = await this.request(
       '/api/app/subscriptions' + (id ? '/' + encodeURIComponent(id) : ''),
       id ? 'PATCH' : 'POST',
@@ -171,6 +348,7 @@ export class RenewletClient {
     )
     return parseSubscription(data.subscription)
   }
+
   async login(
     email: string,
     password: string,
@@ -181,10 +359,12 @@ export class RenewletClient {
       { email: email.trim(), password },
       true,
     )
-    if (data.type === 'mfa_required' && typeof data.ticketId === 'string')
+    if (data.type === 'mfa_required' && typeof data.ticketId === 'string') {
       return { ticket: data.ticketId, methods: data.methods }
+    }
     return { credential: this.sessionFrom(data, response) }
   }
+
   async verify(
     ticketId: string,
     code: string,
@@ -198,21 +378,23 @@ export class RenewletClient {
     )
     return this.sessionFrom(data, response)
   }
+
   private sessionFrom(data: Record<string, any>, response: Reply): Credential {
-    const session = response.cookies?.find(
-        (c) => c.name === 'renewlet_session',
-      )?.value,
-      csrf = response.cookies?.find((c) => c.name === 'renewlet_csrf')?.value,
+    const cookies = extractCookies(response)
+    const session = cookies.find((c) => c.name === 'renewlet_session')?.value,
+      csrf = cookies.find((c) => c.name === 'renewlet_csrf')?.value,
       expiresAt = object(data.session).expiresAt
     if (
       data.type !== 'session' ||
       !session ||
       !csrf ||
       !Number.isFinite(Date.parse(expiresAt))
-    )
+    ) {
       throw new ClientError('未收到登录 Cookie，请检查站点反向代理')
+    }
     return { mode: 'session', session, csrf, expiresAt }
   }
+
   async logout(): Promise<void> {
     await this.request('/api/app/auth/logout', 'POST')
   }

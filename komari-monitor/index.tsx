@@ -29,11 +29,13 @@ import {
   Reading,
   UpdateNote,
   SiteBrand,
+  StatusPill,
   ConnectionIssue,
 } from './ui'
 import { Settings } from './settings'
 import { Detail } from './detail'
 import { useMonitor } from './monitor'
+
 export function Dashboard() {
   const m = useMonitor(),
     dismiss = Navigation.useDismiss(),
@@ -101,47 +103,60 @@ export function Dashboard() {
     >
       <Section>
         <VStack alignment="leading" spacing={12} padding={{ vertical: 8 }}>
-          <HStack>
-            <SiteBrand snapshot={m.snapshot} size={18} />
-            <Text
-              font={10}
-              lineLimit={1}
-              minScaleFactor={0.7}
-              foregroundStyle={
+          <HStack spacing={8}>
+            <SiteBrand snapshot={m.snapshot} size={17} />
+            <StatusPill
+              label={m.liveNote}
+              fg={
                 m.error
                   ? palette.red
                   : m.snapshot.cached
                     ? palette.amber
                     : palette.teal
               }
-            >
-              {m.liveNote}
-            </Text>
+              bg={
+                m.error
+                  ? palette.redSoft
+                  : m.snapshot.cached
+                    ? palette.amberSoft
+                    : palette.tealSoft
+              }
+              font={10}
+            />
           </HStack>
           {m.error ? (
             <ConnectionIssue message={m.error} busy={m.busy} retry={m.reload} />
           ) : null}
-          <HStack spacing={20}>
+          <HStack spacing={8}>
             <Reading
               title="在线"
               value={m.snapshot.cached ? '—' : String(online)}
-              accent
+              tone={palette.teal}
+              card
             />
             <Reading
               title="离线"
               value={m.snapshot.cached ? '—' : String(offline)}
+              tone={offline > 0 ? palette.red : undefined}
+              card
             />
-            <Reading title="全部节点" value={String(nodes.length)} />
+            <Reading title="全部节点" value={String(nodes.length)} card />
           </HStack>
-          <HStack spacing={18}>
-            <Reading title="↓ 当前可读节点合计" value={speed(sum('down'))} />
+          <HStack spacing={8}>
             <Reading
-              title="↑ 当前可读节点合计"
+              title="↓ 当前合计下载"
+              value={speed(sum('down'))}
+              tone={palette.blue}
+              card
+            />
+            <Reading
+              title="↑ 当前合计上传"
               value={speed(sum('up'))}
-              accent
+              tone={palette.teal}
+              card
             />
           </HStack>
-          <HStack spacing={18}>
+          <HStack spacing={14}>
             <Reading
               title="累计下载 · 可读节点"
               value={bytes(
@@ -164,7 +179,7 @@ export function Dashboard() {
             demo={m.config.demo}
           />
           {m.snapshot.notice && !m.error ? (
-            <Text font={12} foregroundStyle={palette.muted}>
+            <Text font={11.5} foregroundStyle={palette.secondary}>
               {m.snapshot.notice}
             </Text>
           ) : null}
@@ -211,11 +226,11 @@ export function Dashboard() {
             <VStack alignment="leading" spacing={8} padding={{ vertical: 6 }}>
               <NodeCard node={n} cached={m.snapshot.cached} trend={false} />
               <HStack>
-                <Text font={10} foregroundStyle={palette.muted}>
+                <Text font={10.5} foregroundStyle={palette.muted}>
                   {expiry(n.expires)}
                 </Text>
                 <Text
-                  font={10}
+                  font={10.5}
                   foregroundStyle={palette.muted}
                 >{`上报 ${timeLabel(n.status?.time || '')}`}</Text>
               </HStack>
@@ -231,13 +246,14 @@ export function Dashboard() {
               : '尚无可见节点，请打开设置连接服务器。'}
           </Text>
           <NavigationLink destination={<Settings />}>
-            <Text foregroundStyle={palette.teal}>配置连接与小组件 ›</Text>
+            <Text foregroundStyle={palette.blue}>配置连接与小组件 ›</Text>
           </NavigationLink>
         </Section>
       ) : null}
     </List>
   )
 }
+
 async function run() {
   const id =
     typeof Script.queryParameters.node === 'string'

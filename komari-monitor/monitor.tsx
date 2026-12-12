@@ -1,6 +1,7 @@
 import { AppEvents, useState, useEffect } from 'scripting'
 import { readConfig, initialSnapshot, refresh } from './state'
 import { errorMessage } from './client'
+
 /** Fast status reads, slow metadata reads. Only one request sequence per visible page. */
 export function useMonitor() {
   const [snapshot, setSnapshot] = useState(() => initialSnapshot(readConfig())),
@@ -16,13 +17,15 @@ export function useMonitor() {
     busy: false,
     failures: 0,
     fullAt: 0,
+    revision: config.revision,
     latest: snapshot,
     lifecycleError: '',
-    timer: undefined as number | undefined,
+    timer: undefined as ReturnType<typeof setTimeout> | undefined,
     listener: undefined as
       | ((phase: 'active' | 'inactive' | 'background') => void)
       | undefined,
   }))
+
   async function reload(full = true) {
     if (control.busy || !control.active) return
     const epoch = control.epoch
@@ -31,9 +34,21 @@ export function useMonitor() {
     try {
       const c = readConfig()
       setConfig(c)
+      // Immediately clear stale state from a previous server/mode when settings change.
+      if (c.revision !== control.revision) {
+        control.revision = c.revision
+        control.fullAt = 0
+        control.failures = 0
+        const freshInitial = initialSnapshot(c)
+        control.latest = freshInitial
+        setSnapshot(freshInitial)
+      }
       if (!control.latest.fetchedAt) setLiveNote('连接中…')
       const fullRead = full || Date.now() - control.fullAt >= 60_000
-      const result = await refresh(c, undefined, '', !fullRead)
+      const result = await refresh(c, undefined, '', !fullRead, {
+        source: 'app',
+        retryTransient: true,
+      })
       if (control.active && control.epoch === epoch) {
         setSnapshot(result)
         control.latest = result
@@ -77,26 +92,30 @@ export function useMonitor() {
       }
     }
   }
+
   function stop() {
     control.active = false
     control.epoch++
     if (control.timer !== undefined) clearTimeout(control.timer)
     control.timer = undefined
   }
+
   function start() {
     stop()
     control.active = true
     const epoch = control.epoch
     const tick = async () => {
       await reload(false)
-      if (control.active && control.epoch === epoch)
+      if (control.active && control.epoch === epoch) {
         control.timer = setTimeout(
           tick,
           Math.min(30_000, 3000 * 2 ** Math.min(control.failures, 4)),
         )
+      }
     }
     void tick()
   }
+
   function scene(phase: 'active' | 'inactive' | 'background') {
     if (!control.visible) return
     if (phase === 'active') start()
@@ -105,6 +124,7 @@ export function useMonitor() {
       setLiveNote('已暂停')
     }
   }
+
   function disappear() {
     control.visible = false
     stop()
@@ -115,6 +135,7 @@ export function useMonitor() {
     }
     control.listener = undefined
   }
+
   function appear() {
     if (control.visible) return
     disappear()
@@ -131,18 +152,20 @@ export function useMonitor() {
     }
     start()
   }
+
+  // Auto-start cleanly if native SwiftUI List.onAppear skips the initial mount event.
   useEffect(() => {
     const timer = setTimeout(() => {
       if (!control.started && !readConfig().demo) {
-        setLiveNote('尚未连接')
-        setError('页面连接尚未启动，请点击立即重试。')
+        appear()
       }
-    }, 8000)
+    }, 300)
     return () => {
       clearTimeout(timer)
       disappear()
     }
   }, [])
+
   return {
     snapshot,
     config,

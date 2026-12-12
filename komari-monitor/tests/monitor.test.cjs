@@ -248,17 +248,14 @@ test('both fullscreen destinations show the full error and an immediate retry ac
   }
 })
 
-test('a missing native appearance callback reports startup trouble and manual retry recovers', async () => {
+test('a missing native appearance callback auto-starts cleanly after 300ms fallback', async () => {
   const s = setup()
+  s.h.bridge.fetch = success
   s.render()
   const cleanup = s.h.effects[0]()
-  await s.fire(8000)
-  a.match(s.render().error, /尚未启动/)
-  a.equal(s.render().liveNote, '尚未连接')
-  s.h.bridge.fetch = success
-  await s.render().reload()
-  await flush()
+  await s.fire(300)
   a.equal(s.render().error, '')
+  a.match(s.render().liveNote, /自动更新/)
   a.equal(s.render().snapshot.nodes.length, 1)
   cleanup()
   a.equal(s.timers.size, 0)
