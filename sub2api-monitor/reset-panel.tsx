@@ -138,10 +138,8 @@ export function ResetPanel() {
             key={String(a.id)}
             alignment="leading"
             spacing={6}
-            padding={10}
+            padding={{ vertical: 4 }}
             frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-            background={palette.surface}
-            clipShape={{ type: 'rect', cornerRadius: 12 }}
           >
             <HStack>
               <Text font={15} fontWeight="semibold" foregroundStyle={palette.ink}>{a.name}</Text>

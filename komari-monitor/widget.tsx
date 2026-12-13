@@ -23,9 +23,10 @@ import {
 import { readConfig, readCache, refresh, freshHandoff } from './state'
 import {
   palette,
+  HDivider,
+  VDivider,
   loadTone,
   StatusBadge,
-  StatusPill,
   Trend,
   UpdateNote,
   SiteBrand,
@@ -58,14 +59,14 @@ function WidgetResources({
   size: number
   labelSize?: number
 }) {
-  const readings: [string, number | null | undefined, typeof palette.ink | typeof palette.blue][] = [
-    ['CPU', node.status?.cpu, palette.ink],
-    ['内存', node.status?.memory, palette.blue],
-    ['磁盘', node.status?.disk, palette.ink],
+  const readings: [string, number | null | undefined][] = [
+    ['CPU', node.status?.cpu],
+    ['内存', node.status?.memory],
+    ['磁盘', node.status?.disk],
   ]
   return (
     <HStack spacing={4}>
-      {readings.map(([label, value, baseTone], i) => (
+      {readings.map(([label, value], i) => (
         <VStack
           key={String(label)}
           alignment={i === 0 ? 'leading' : i === 1 ? 'center' : 'trailing'}
@@ -82,7 +83,7 @@ function WidgetResources({
             font={size}
             fontWeight="bold"
             monospacedDigit
-            foregroundStyle={loadTone(value, baseTone)}
+            foregroundStyle={loadTone(value, palette.ink)}
             lineLimit={1}
             minScaleFactor={0.7}
           >
@@ -162,30 +163,24 @@ function WidgetNode({
     typeScale =
       scale *
       (!large && availableHeight !== undefined && availableHeight < 100 * scale
-        ? 0.88
+        ? 0.9
         : 1),
-    size = (solo ? 26 : large ? (wide ? 19 : 15) : 13.5) * typeScale,
-    flow = (solo ? 12 : large ? (wide ? 10.5 : 9) : 8.5) * typeScale
+    size = (solo ? 28 : large ? (wide ? 20 : 14.5) : 14.5) * typeScale,
+    flow = (solo ? 12.5 : large ? (wide ? 11 : 9) : 9) * typeScale
 
   return (
     <VStack
       alignment="leading"
-      spacing={solo ? 7 : large ? (wide ? 4 : 2.5) : 1.5}
-      padding={{
-        horizontal: solo ? 13 : large ? (wide ? 11 : 8.5) : 8,
-        vertical: solo ? 11 : large ? (wide ? 8 : 6) : 5,
-      }}
+      spacing={solo ? 9 : large ? (wide ? 5 : 3) : 2.5}
       frame={{
         maxWidth: 'infinity',
         maxHeight: 'infinity',
         alignment: 'topLeading',
       }}
-      background={palette.card}
-      clipShape={{ type: 'rect', cornerRadius: solo ? 15 : 12 }}
     >
       <HStack spacing={4}>
         <Text
-          font={(solo ? 20 : wide ? 16.5 : 13.5) * typeScale}
+          font={(solo ? 21 : wide ? 17 : 14) * typeScale}
           fontWeight="semibold"
           foregroundStyle={palette.ink}
           lineLimit={1}
@@ -194,39 +189,39 @@ function WidgetNode({
           {node.name}
         </Text>
         <Spacer />
-        <StatusBadge node={node} cached={cached} compact pill={solo || wide} />
+        <StatusBadge node={node} cached={cached} compact labeled={solo || wide} />
       </HStack>
       {solo ? (
-        <Text font={11} foregroundStyle={palette.secondary} lineLimit={1}>
+        <Text font={11.5} foregroundStyle={palette.secondary} lineLimit={1}>
           {node.region} / {node.group} · {node.cores ?? '—'} vCPU
         </Text>
       ) : null}
       <WidgetResources
         node={node}
         size={size}
-        labelSize={(small || !large ? 8 : 8.5) * typeScale}
+        labelSize={(small || !large ? 8.5 : 9) * typeScale}
       />
       {large ? <Spacer /> : null}
       <TrafficMeter node={node} compact fontSize={flow} />
       <ProbeReading
         node={node}
         compact
-        fontSize={(solo ? 12 : wide ? 10.5 : 8.5) * typeScale}
+        fontSize={(solo ? 12.5 : wide ? 10.5 : 9) * typeScale}
       />
       {large ? (
         <Trend
           history={node.history}
-          height={solo ? 44 : wide ? 12 : 12}
+          height={solo ? 48 : wide ? 14 : 14}
           muted={cached || state(node) === 'offline'}
         />
       ) : null}
       {small || !large ? <Spacer /> : null}
       <WidgetSpeeds
         node={node}
-        size={(solo ? 12 : large ? 10 : 8.5) * typeScale}
+        size={(solo ? 12.5 : large ? (wide ? 10.5 : 9) : 9) * typeScale}
       />
       {solo ? (
-        <Text font={10.5} foregroundStyle={palette.muted} lineLimit={1}>
+        <Text font={11} foregroundStyle={palette.muted} lineLimit={1}>
           已运行 {uptime(node.status?.uptime ?? null)} · {probe(node).name}
         </Text>
       ) : null}
@@ -243,19 +238,16 @@ function MediumSolo({
   cached?: boolean
   availableHeight: number
 }) {
-  const scale = widgetScale('systemMedium') * (availableHeight < 100 ? 0.88 : 1)
+  const scale = widgetScale('systemMedium') * (availableHeight < 100 ? 0.9 : 1)
   return (
     <HStack
-      spacing={12}
+      spacing={14}
       alignment="top"
-      padding={{ horizontal: 12, vertical: 9 }}
       frame={{
         maxWidth: 'infinity',
         maxHeight: 'infinity',
         alignment: 'topLeading',
       }}
-      background={palette.card}
-      clipShape={{ type: 'rect', cornerRadius: 14 }}
     >
       <VStack
         alignment="leading"
@@ -277,33 +269,34 @@ function MediumSolo({
             {node.name}
           </Text>
           <Spacer />
-          <StatusBadge node={node} cached={cached} compact pill />
+          <StatusBadge node={node} cached={cached} compact labeled />
         </HStack>
         <HStack alignment="firstTextBaseline" spacing={4}>
           <Text
-            font={28 * scale}
+            font={32 * scale}
             fontWeight="bold"
             monospacedDigit
             foregroundStyle={loadTone(node.status?.cpu, palette.ink)}
           >
             {percent(node.status?.cpu ?? null)}
           </Text>
-          <Text font={10} foregroundStyle={palette.secondary}>
+          <Text font={10.5} foregroundStyle={palette.secondary}>
             CPU
           </Text>
           <Spacer />
         </HStack>
-        <Text font={10} foregroundStyle={palette.secondary} lineLimit={1}>
+        <Text font={10.5} foregroundStyle={palette.secondary} lineLimit={1}>
           内存 {percent(node.status?.memory ?? null)} · 磁盘{' '}
           {percent(node.status?.disk ?? null)}
         </Text>
-        <Text font={9} foregroundStyle={palette.muted} lineLimit={1}>
+        <Text font={9.5} foregroundStyle={palette.muted} lineLimit={1}>
           运行 {uptime(node.status?.uptime ?? null)}
         </Text>
       </VStack>
+      <VDivider />
       <VStack
         alignment="leading"
-        spacing={availableHeight < 100 ? 3 : 4}
+        spacing={availableHeight < 100 ? 3 : 4.5}
         frame={{
           maxWidth: 'infinity',
           maxHeight: 'infinity',
@@ -311,8 +304,8 @@ function MediumSolo({
         }}
       >
         <TrafficMeter node={node} compact fontSize={10.5 * scale} />
-        <ProbeReading node={node} compact fontSize={9.5 * scale} />
-        <Text font={8.5 * scale} foregroundStyle={palette.muted} lineLimit={1}>
+        <ProbeReading node={node} compact fontSize={10 * scale} />
+        <Text font={9 * scale} foregroundStyle={palette.muted} lineLimit={1}>
           {probe(node).name}
         </Text>
         <Spacer />
@@ -347,11 +340,11 @@ export function WidgetView({
     usable = nodes.filter(
       (n) => state(n, !!snapshot.cached) === 'online',
     ).length,
-    vertical = large ? 10 : 8,
-    horizontal = small ? 10 : 12,
-    headerHeight = small ? 15 : large ? 22 : 20,
+    vertical = large ? 13 : 10,
+    horizontal = small ? 13 : 15,
+    headerHeight = small ? 15 : large ? 20 : 18,
     footerHeight = 12,
-    gap = large ? 6 : 4,
+    gap = large ? 8 : 5,
     warning =
       snapshot.transport !== 'demo' ? notice || snapshot.notice || '' : '',
     width = Widget.displaySize.width - horizontal * 2,
@@ -362,10 +355,11 @@ export function WidgetView({
         headerHeight -
         footerHeight -
         gap * 2 -
-        (warning ? 12 + gap : 0),
+        (warning ? 12 + gap : 0) -
+        (!small ? 1 : 0),
     )
 
-  const title = <SiteBrand snapshot={snapshot} size={small ? 10.5 : 11.5} />,
+  const title = <SiteBrand snapshot={snapshot} size={small ? 10.5 : 12} />,
     nodeLink = (node: Node, wide = false, solo = false) => (
       <Link
         key={node.id}
@@ -392,7 +386,7 @@ export function WidgetView({
       alignment="leading"
       spacing={0}
       frame={Widget.displaySize}
-      widgetBackground={palette.gradient}
+      widgetBackground={palette.surface}
       widgetURL={small ? home : undefined}
     >
       <VStack
@@ -420,12 +414,14 @@ export function WidgetView({
             </Link>
           )}
           {large && nodes.length ? (
-            <StatusPill
-              label={`${snapshot.cached ? '—' : usable}/${nodes.length} 在线`}
-              fg={snapshot.cached ? palette.amber : usable === nodes.length ? palette.teal : palette.amber}
-              bg={snapshot.cached ? palette.amberSoft : usable === nodes.length ? palette.tealSoft : palette.amberSoft}
-              font={9}
-            />
+            <Text
+              font={10.5}
+              fontWeight="medium"
+              foregroundStyle={snapshot.cached ? palette.amber : usable === nodes.length ? palette.teal : palette.secondary}
+              lineLimit={1}
+            >
+              {snapshot.cached ? '—' : usable}/{nodes.length} 在线
+            </Text>
           ) : null}
           {!small ? (
             <Button
@@ -436,20 +432,17 @@ export function WidgetView({
                 revision: readConfig().revision,
               })}
             >
-              <VStack
-                frame={{ width: 20, height: 20, alignment: 'center' }}
-                background={palette.chip}
-                clipShape={{ type: 'rect', cornerRadius: 10 }}
-              >
-                <Image
-                  systemName="arrow.clockwise"
-                  font={9.5}
-                  foregroundStyle={palette.secondary}
-                />
-              </VStack>
+              <Image
+                systemName="arrow.clockwise"
+                font={11}
+                foregroundStyle={palette.secondary}
+                frame={{ width: 18, height: 18 }}
+              />
             </Button>
           ) : null}
         </HStack>
+
+        {!small ? <HDivider /> : null}
 
         <VStack
           alignment="leading"
@@ -460,19 +453,16 @@ export function WidgetView({
             <VStack
               alignment="leading"
               spacing={6}
-              padding={12}
               frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'center' }}
-              background={palette.card}
-              clipShape={{ type: 'rect', cornerRadius: 14 }}
             >
               <Text
-                font={15}
+                font={16}
                 fontWeight="semibold"
                 foregroundStyle={palette.ink}
               >
                 连接你的云端
               </Text>
-              <Text font={11} foregroundStyle={palette.secondary}>
+              <Text font={11.5} foregroundStyle={palette.secondary}>
                 {warning || '打开脚本，在设置里选择 VPS。'}
               </Text>
             </VStack>
@@ -502,14 +492,16 @@ export function WidgetView({
             ) : (
               <HStack
                 alignment="top"
-                spacing={7}
+                spacing={11}
                 frame={{
                   maxWidth: 'infinity',
                   maxHeight: 'infinity',
                   alignment: 'topLeading',
                 }}
               >
-                {nodes.map((n) => nodeLink(n))}
+                {nodeLink(nodes[0])}
+                <VDivider />
+                {nodeLink(nodes[1])}
               </HStack>
             )
           ) : nodes.length === 1 ? (
@@ -517,39 +509,68 @@ export function WidgetView({
           ) : nodes.length === 2 ? (
             <VStack
               alignment="leading"
-              spacing={7}
+              spacing={10}
               frame={{
                 maxWidth: 'infinity',
                 maxHeight: 'infinity',
                 alignment: 'topLeading',
               }}
             >
-              {nodes.map((n) => nodeLink(n, true))}
+              {nodeLink(nodes[0], true)}
+              <HDivider />
+              {nodeLink(nodes[1], true)}
             </VStack>
           ) : (
             <VStack
               alignment="leading"
-              spacing={7}
+              spacing={10}
               frame={{
                 maxWidth: 'infinity',
                 maxHeight: 'infinity',
                 alignment: 'topLeading',
               }}
             >
-              {[nodes.slice(0, 2), nodes.slice(2, 4)].map((row, i) => (
+              <HStack
+                alignment="top"
+                spacing={11}
+                frame={{
+                  maxWidth: 'infinity',
+                  maxHeight: 'infinity',
+                  alignment: 'topLeading',
+                }}
+              >
+                {nodeLink(nodes[0])}
+                <VDivider />
+                {nodeLink(nodes[1])}
+              </HStack>
+              <HDivider />
+              {nodes.length === 3 ? (
                 <HStack
-                  key={String(i)}
                   alignment="top"
-                  spacing={7}
+                  spacing={11}
                   frame={{
                     maxWidth: 'infinity',
                     maxHeight: 'infinity',
                     alignment: 'topLeading',
                   }}
                 >
-                  {row.map((n) => nodeLink(n, row.length === 1))}
+                  {nodeLink(nodes[2], true)}
                 </HStack>
-              ))}
+              ) : (
+                <HStack
+                  alignment="top"
+                  spacing={11}
+                  frame={{
+                    maxWidth: 'infinity',
+                    maxHeight: 'infinity',
+                    alignment: 'topLeading',
+                  }}
+                >
+                  {nodeLink(nodes[2])}
+                  <VDivider />
+                  {nodeLink(nodes[3])}
+                </HStack>
+              )}
             </VStack>
           )}
         </VStack>

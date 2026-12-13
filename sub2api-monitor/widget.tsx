@@ -1,107 +1,154 @@
-import { Widget, VStack, HStack, Text, Spacer, ProgressView, Button, Image, Link, Script, fetch } from 'scripting'
-import { barPercent, makeDemo, selectWidgetIDs, widgetLayout, type AccountView, type Window, type Config, type Layout } from './model'
+import { Widget, VStack, HStack, Text, Spacer, Button, Image, Link, Script, fetch } from 'scripting'
+import { makeDemo, selectWidgetIDs, widgetLayout, type AccountView, type Window, type Config, type Layout } from './model'
 import { displayName, windowDollars, visibleWindows, countdown, updateFooter, todayUsage, todayCompact, snapshotNote, oldestSuccessfulRead, shortTime } from './display'
 import { ProviderIcon, preloadProviderIcons, type ProviderImages } from './provider-icons'
 import { refreshMonitor } from './refresh'
 import { readConfig, readCache, freshHandoff, identity } from './state'
 import { RefreshMonitorIntent } from './app_intents'
-import { palette, meterTone, statusColors, type AdaptiveColor } from './theme'
+import { palette, buildDigitMask, pixelCellColor } from './theme'
 
 const WIDGET_DEADLINE_MS = 9000
 
-type MeterType = { label: number; value: number; detail: number; clock: number; gap: number; note: number }
-
-function Pill({ text, fg, bg, font = 9 }: { text: string; fg: AdaptiveColor; bg: AdaptiveColor; font?: number }) {
-  return (
-    <Text
-      font={font}
-      fontWeight="semibold"
-      foregroundStyle={fg}
-      padding={{ horizontal: 5, vertical: 1.5 }}
-      background={bg}
-      clipShape={{ type: 'rect', cornerRadius: 5 }}
-      lineLimit={1}
-      minScaleFactor={0.8}
-    >
-      {text}
-    </Text>
-  )
+type GridSpec = { cols: number; rows: number; dotSize: number; gap: number; fontScale: 'sm' | 'md' | 'lg' | 'xl' }
+type MeterType = {
+  label: number
+  detail: number
+  clock: number
+  gap: number
+  note: number
+  grid: GridSpec
+  inlineDollars?: boolean
+  hideDollars?: boolean
 }
 
-function LogoBadge({ images, provider, size }: { images: ProviderImages; provider: AccountView['provider']; size: number }) {
-  const tile = size + 6
-  return (
-    <VStack
-      frame={{ width: tile, height: tile, alignment: 'center' }}
-      background={palette.iconTile}
-      clipShape={{ type: 'rect', cornerRadius: Math.round(tile * 0.28) }}
-    >
-      <ProviderIcon images={images} provider={provider} size={size} />
-    </VStack>
-  )
+function HDivider() {
+  return <VStack frame={{ maxWidth: 'infinity', height: 0.5 }} background={palette.divider} />
 }
 
-function RefreshButton({ accountIDs, configIdentity, parameter, family }: { accountIDs: number[]; configIdentity: string; parameter: string; family: string }) {
+function VDivider() {
+  return <VStack frame={{ width: 0.5, maxHeight: 'infinity' }} background={palette.divider} />
+}
+
+function RefreshButton({ accountIDs, configIdentity, parameter, family, size = 11.5 }: {
+  accountIDs: number[]
+  configIdentity: string
+  parameter: string
+  family: string
+  size?: number
+}) {
   return (
     <Button
       buttonStyle="plain"
       intent={RefreshMonitorIntent({ accountIDs, identity: configIdentity, parameter, family })}
     >
-      <VStack
-        frame={{ width: 22, height: 22, alignment: 'center' }}
-        background={palette.chip}
-        clipShape={{ type: 'rect', cornerRadius: 11 }}
-      >
-        <Image systemName="arrow.clockwise" font={10.5} foregroundStyle={palette.secondary} />
-      </VStack>
+      <Image
+        systemName="arrow.clockwise"
+        font={size}
+        foregroundStyle={palette.secondary}
+        frame={{ width: 20, height: 20 }}
+      />
     </Button>
   )
 }
 
-function WindowReading({ window: w, config: c, type: t, account, now }: { window: Window; config: Config; type: MeterType; account: AccountView; now: number }) {
+/**
+ * High-density circular micro-dot matrix: renders true 1:1 circular LED dots where
+ * the illuminated percentage digits take undisputed visual focus over an ultra-subtle
+ * translucent progress tint.
+ */
+export function PixelMatrix({
+  percent,
+  spec,
+  showDigits = true,
+}: {
+  percent: number | null
+  spec: GridSpec
+  showDigits?: boolean
+}) {
+  const rowIndices = Array.from({ length: spec.rows }, (_, r) => r)
+  const colIndices = Array.from({ length: spec.cols }, (_, c) => c)
+  const mask = showDigits ? buildDigitMask(percent, spec.cols, spec.rows, spec.fontScale) : null
+  const radius = spec.dotSize / 2
+  return (
+    <VStack spacing={spec.gap} frame={{ maxWidth: 'infinity', alignment: 'center' }}>
+      {rowIndices.map((r) => (
+        <HStack key={String(r)} spacing={spec.gap} frame={{ maxWidth: 'infinity', alignment: 'center' }}>
+          {colIndices.map((c) => (
+            <VStack
+              key={String(c)}
+              frame={{ width: spec.dotSize, height: spec.dotSize }}
+              background={pixelCellColor(percent, c, r, spec.cols, spec.rows, !!mask?.[r]?.[c])}
+              clipShape={{ type: 'rect', cornerRadius: radius }}
+            />
+          ))}
+        </HStack>
+      ))}
+    </VStack>
+  )
+}
+
+function WindowReading({ window: w, config: c, type: t, account, now }: {
+  window: Window
+  config: Config
+  type: MeterType
+  account: AccountView
+  now: number
+}) {
   const note = snapshotNote(account, w, now)
-  const tone = meterTone(w.percent)
+  const showDollars = !t.hideDollars && w.label === '7d'
+
   return (
     <VStack alignment="leading" spacing={t.gap} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
       <HStack alignment="firstTextBaseline" spacing={4}>
-        <Text font={t.label} fontWeight="bold" foregroundStyle={palette.ink} lineLimit={1} minScaleFactor={0.8}>
+        <Text font={t.label} fontWeight="semibold" foregroundStyle={palette.secondary} lineLimit={1}>
           {w.label}
         </Text>
-        {note ? <Pill text={note} fg={palette.amber} bg={palette.amberSoft} font={t.note} /> : null}
-        <Spacer />
-        <Text font={t.value} fontWeight="bold" monospacedDigit foregroundStyle={w.percent === null ? palette.muted : tone} lineLimit={1} minScaleFactor={0.8}>
-          {w.percent === null ? '未知' : `${Math.round(w.percent)}%`}
-        </Text>
-      </HStack>
-      {w.percent !== null ? (
-        <ProgressView value={(barPercent(w.percent) ?? 0) / 100} total={1} progressViewStyle="linear" tint={tone} />
-      ) : null}
-      <HStack spacing={4}>
-        {w.label === '7d' ? (
-          <Text font={t.detail} foregroundStyle={palette.secondary} monospacedDigit lineLimit={1} minScaleFactor={0.7}>
+        {showDollars && t.inlineDollars ? (
+          <Text font={t.detail} foregroundStyle={palette.secondary} monospacedDigit lineLimit={1} minScaleFactor={0.72}>
             {windowDollars(w, c, now)}
+          </Text>
+        ) : null}
+        {note ? (
+          <Text font={t.note} fontWeight="medium" foregroundStyle={palette.amber} lineLimit={1}>
+            {note}
           </Text>
         ) : null}
         <Spacer />
         <HStack spacing={2}>
           <Image systemName="clock" font={t.clock} foregroundStyle={palette.muted} />
-          <Text font={t.detail} foregroundStyle={palette.muted} monospacedDigit lineLimit={1} minScaleFactor={0.75}>
+          <Text font={t.detail} foregroundStyle={palette.secondary} monospacedDigit lineLimit={1} minScaleFactor={0.78}>
             {countdown(w.resetsAt, now)}
           </Text>
         </HStack>
       </HStack>
+
+      <PixelMatrix percent={w.percent} spec={t.grid} />
+
+      {showDollars && !t.inlineDollars ? (
+        <HStack spacing={4}>
+          <Text font={t.detail} foregroundStyle={palette.secondary} monospacedDigit lineLimit={1} minScaleFactor={0.72}>
+            {windowDollars(w, c, now)}
+          </Text>
+          <Spacer />
+        </HStack>
+      ) : null}
     </VStack>
   )
 }
 
 function SingleWindow({ window, config, mode, account, now }: { window: Window; config: Config; mode: Layout; account: AccountView; now: number }) {
   const type: MeterType =
-    mode === 'largeOne' ? { label: 22, value: 28, detail: 14, clock: 12, gap: 8, note: 10 }
-      : mode === 'largeTwo' ? { label: 18, value: 21, detail: 12, clock: 11, gap: 5, note: 9 }
-        : mode === 'largeRows' ? { label: 13, value: 14, detail: 9.5, clock: 8.5, gap: 2, note: 8 }
-          : mode === 'mediumOne' ? { label: 18, value: 22, detail: 12, clock: 11, gap: 4, note: 9 }
-            : mode === 'mediumTwo' ? { label: 15, value: 17, detail: 10, clock: 9, gap: 3, note: 8 }
-              : { label: 16, value: 20, detail: 10, clock: 9, gap: 4, note: 8.5 }
+    mode === 'largeOne'
+      ? { label: 13.5, detail: 12, clock: 10.5, gap: 10, note: 11, inlineDollars: true, grid: { cols: 21, rows: 11, dotSize: 9.8, gap: 4.4, fontScale: 'xl' } }
+      : mode === 'largeTwo'
+        ? { label: 12, detail: 10.5, clock: 9.5, gap: 5.5, note: 9.5, inlineDollars: true, grid: { cols: 23, rows: 7, dotSize: 7.6, gap: 3.6, fontScale: 'lg' } }
+        : mode === 'largeRows'
+          ? { label: 10.5, detail: 9, clock: 8, gap: 3, note: 8.5, inlineDollars: true, grid: { cols: 29, rows: 5, dotSize: 5.2, gap: 3.0, fontScale: 'sm' } }
+          : mode === 'mediumOne'
+            ? { label: 12, detail: 10.5, clock: 9.5, gap: 5, note: 9.5, inlineDollars: true, grid: { cols: 23, rows: 7, dotSize: 8.2, gap: 3.8, fontScale: 'lg' } }
+            : mode === 'mediumTwo'
+              ? { label: 10.5, detail: 9, clock: 8, gap: 3.5, note: 8.5, grid: { cols: 15, rows: 7, dotSize: 6.4, gap: 3.0, fontScale: 'md' } }
+              : { label: 10.5, detail: 9, clock: 8, gap: 4.5, note: 8.5, inlineDollars: true, grid: { cols: 15, rows: 9, dotSize: 5.6, gap: 2.8, fontScale: 'md' } }
   return (
     <VStack alignment="leading" spacing={0} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
       <WindowReading account={account} window={window} config={config} type={type} now={now} />
@@ -113,44 +160,49 @@ function DualWindows({ windows, config, mode, account, now }: { windows: Window[
   const compact = mode === 'small' || mode === 'mediumTwo'
   const dense = mode === 'largeRows'
   const type: MeterType =
-    mode === 'largeOne' ? { label: 19, value: 22, detail: 13, clock: 11, gap: 6, note: 9.5 }
-      : compact ? { label: 11.5, value: 12.5, detail: 8.5, clock: 8, gap: 1.5, note: 8 }
-        : dense ? { label: 12, value: 12.5, detail: 9, clock: 8, gap: 1.5, note: 8 }
-          : mode === 'mediumOne' ? { label: 15, value: 16, detail: 10.5, clock: 9.5, gap: 3, note: 8.5 }
-            : { label: 16, value: 17, detail: 11, clock: 10, gap: 4, note: 9 }
+    mode === 'largeOne'
+      ? { label: 12.5, detail: 11.5, clock: 10, gap: 6, note: 10, inlineDollars: true, grid: { cols: 23, rows: 7, dotSize: 8.2, gap: 3.8, fontScale: 'lg' } }
+      : compact
+        ? { label: 9.5, detail: 8.5, clock: 7.5, gap: 2, note: 8, hideDollars: true, grid: { cols: mode === 'small' ? 17 : 19, rows: 5, dotSize: mode === 'small' ? 4.8 : 4.5, gap: mode === 'small' ? 2.2 : 2.1, fontScale: 'sm' } }
+        : dense
+          ? { label: 10, detail: 8.5, clock: 7.5, gap: 2.5, note: 8, inlineDollars: true, grid: { cols: 17, rows: 5, dotSize: 4.8, gap: 2.3, fontScale: 'sm' } }
+          : mode === 'mediumOne'
+            ? { label: 11, detail: 9.5, clock: 8.5, gap: 4, note: 9, inlineDollars: true, grid: { cols: 15, rows: 7, dotSize: 6.4, gap: 3.0, fontScale: 'md' } }
+            : { label: 11, detail: 9.5, clock: 8.5, gap: 4, note: 9, inlineDollars: true, grid: { cols: 15, rows: 7, dotSize: 6.2, gap: 2.9, fontScale: 'md' } }
+
   if (mode === 'largeOne') {
     return (
-      <VStack spacing={10} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+      <VStack spacing={12} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
         {windows.map((w, i) => (
-          <VStack
-            key={String(i)}
-            alignment="leading"
-            padding={{ horizontal: 14, vertical: 11 }}
-            frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-            background={palette.card}
-            clipShape={{ type: 'rect', cornerRadius: 15 }}
-          >
+          <VStack key={String(i)} alignment="leading" spacing={12} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+            {i > 0 ? <HDivider /> : null}
             <WindowReading account={account} window={w} config={config} type={type} now={now} />
           </VStack>
         ))}
       </VStack>
     )
   }
-  const readings = windows.map((w, i) => (
-    <WindowReading account={account} key={String(i)} window={w} config={config} type={type} now={now} />
-  ))
-  return compact ? (
-    <VStack spacing={mode === 'small' ? 5 : 4} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
-      {readings}
-    </VStack>
-  ) : (
-    <HStack alignment="top" spacing={dense ? 10 : 14} frame={{ maxWidth: 'infinity' }}>
-      {readings}
+
+  if (compact) {
+    return (
+      <VStack spacing={mode === 'small' ? 5 : 4} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+        {windows.map((w, i) => (
+          <WindowReading account={account} key={String(i)} window={w} config={config} type={type} now={now} />
+        ))}
+      </VStack>
+    )
+  }
+
+  return (
+    <HStack alignment="top" spacing={dense ? 10 : 12} frame={{ maxWidth: 'infinity' }}>
+      {windows.map((w, i) => (
+        <WindowReading account={account} key={String(i)} window={w} config={config} type={type} now={now} />
+      ))}
     </HStack>
   )
 }
 
-function AccountCard({ account: a, config: c, mode, images, now, trailingInset = 0 }: {
+function AccountSection({ account: a, config: c, mode, images, now, trailingInset = 0 }: {
   account: AccountView
   config: Config
   mode: Layout
@@ -165,13 +217,15 @@ function AccountCard({ account: a, config: c, mode, images, now, trailingInset =
   const compact = mode === 'small' || mode === 'mediumTwo'
   const roomy = big || mode === 'largeTwo' || mode === 'mediumOne'
   const status = a.error ? '连接异常' : a.requestErrors?.length ? '部分失败' : a.status !== 'active' && a.status !== '未知' ? '账号异常' : ''
-  const pillStyle = statusColors(a.error || (a.status !== 'active' && a.status !== '未知') ? 'error' : 'warn')
+  const statusColor = a.error || (a.status !== 'active' && a.status !== '未知') ? palette.red : palette.amber
   const credits = a.resetCredits
   const showReset = roomy && a.provider === 'openai' && !!credits
 
   const resetLink = showReset ? (
     <Link url={Script.createRunSingleURLScheme(Script.name, { action: 'reset', accountID: String(a.id) })}>
-      <Pill text="重置" fg={palette.accent} bg={palette.accentSoft} font={big ? 11 : 10} />
+      <Text font={big ? 12.5 : 11} fontWeight="medium" foregroundStyle={palette.accent}>
+        重置 ›
+      </Text>
     </Link>
   ) : null
 
@@ -185,139 +239,53 @@ function AccountCard({ account: a, config: c, mode, images, now, trailingInset =
     </Text>
   )
 
-  if (big) {
-    return (
-      <VStack alignment="leading" spacing={10} frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}>
-        <HStack spacing={9} padding={{ trailing: trailingInset }}>
-          <LogoBadge images={images} provider={a.provider} size={28} />
-          <VStack alignment="leading" spacing={2} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
-            <Text font={18} fontWeight="bold" foregroundStyle={palette.ink} lineLimit={1} minScaleFactor={0.75}>
-              {displayName(a, c.displayNames)}
-            </Text>
-            <HStack spacing={5}>
-              {status ? <Pill text={status} fg={pillStyle.fg} bg={pillStyle.bg} font={9.5} /> : null}
-              {credits && credits.available !== null ? (
-                <Text font={11} foregroundStyle={palette.secondary} lineLimit={1}>
-                  重置券 {credits.available} 次 · 缓存
-                </Text>
-              ) : null}
-            </HStack>
-          </VStack>
-          {resetLink}
-        </HStack>
-        <VStack alignment="leading" spacing={10} frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'center' }}>
-          {solo ? (
-            <VStack
-              alignment="leading"
-              padding={{ horizontal: 14, vertical: 14 }}
-              frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-              background={palette.card}
-              clipShape={{ type: 'rect', cornerRadius: 16 }}
-            >
-              {meters}
-            </VStack>
-          ) : (
-            meters
-          )}
-          <HStack
-            spacing={8}
-            padding={{ horizontal: 12, vertical: 9 }}
-            frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-            background={palette.card}
-            clipShape={{ type: 'rect', cornerRadius: 13 }}
-          >
-            <Text font={12} fontWeight="medium" foregroundStyle={palette.secondary} monospacedDigit lineLimit={1} minScaleFactor={0.75}>
-              {todayUsage(a, c, now)}
-            </Text>
-            <Spacer />
-          </HStack>
-        </VStack>
-      </VStack>
-    )
-  }
-
-  if (mode === 'small') {
-    return (
-      <VStack alignment="leading" spacing={6} frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}>
-        <HStack spacing={6} padding={{ trailing: trailingInset }}>
-          <LogoBadge images={images} provider={a.provider} size={17} />
-          <Text font={13.5} fontWeight="semibold" foregroundStyle={palette.ink} lineLimit={1} minScaleFactor={0.75}>
-            {displayName(a, c.displayNames)}
-          </Text>
-          {status ? <Pill text="异常" fg={pillStyle.fg} bg={pillStyle.bg} font={8.5} /> : null}
-          <Spacer />
-        </HStack>
-        <VStack
-          alignment="leading"
-          padding={{ horizontal: 9, vertical: solo ? 9 : 6 }}
-          frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'center' }}
-          background={palette.card}
-          clipShape={{ type: 'rect', cornerRadius: 12 }}
-        >
-          {meters}
-        </VStack>
-      </VStack>
-    )
-  }
-
-  if (mode === 'mediumOne') {
-    return (
-      <VStack alignment="leading" spacing={6} frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}>
-        <HStack spacing={7} padding={{ trailing: trailingInset }}>
-          <LogoBadge images={images} provider={a.provider} size={19} />
-          <Text font={15.5} fontWeight="semibold" foregroundStyle={palette.ink} lineLimit={1} minScaleFactor={0.75}>
-            {displayName(a, c.displayNames)}
-          </Text>
-          {status ? <Pill text={status} fg={pillStyle.fg} bg={pillStyle.bg} font={9.5} /> : null}
-          {credits && credits.available !== null && !solo ? (
-            <Text font={10} foregroundStyle={palette.muted} lineLimit={1}>
-              重置券 {credits.available} 次
-            </Text>
-          ) : null}
-          <Spacer />
-          {resetLink}
-        </HStack>
-        <VStack
-          alignment="leading"
-          padding={{ horizontal: 11, vertical: 8 }}
-          frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'center' }}
-          background={palette.card}
-          clipShape={{ type: 'rect', cornerRadius: 13 }}
-        >
-          {meters}
-        </VStack>
-      </VStack>
-    )
-  }
-
-  // Multi-account cards: mediumTwo, largeTwo, largeRows — each account is its own elevated Apple card.
   return (
     <VStack
       alignment="leading"
-      spacing={dense ? 3 : mode === 'largeTwo' ? 6 : 4}
-      padding={{ horizontal: dense ? 10 : mode === 'largeTwo' ? 12 : 9, vertical: dense ? 6 : mode === 'largeTwo' ? 10 : 7 }}
+      spacing={big ? 12 : dense ? 3.5 : mode === 'largeTwo' ? 6 : 5}
       frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}
-      background={palette.card}
-      clipShape={{ type: 'rect', cornerRadius: dense ? 12 : 14 }}
     >
-      <HStack spacing={dense ? 5 : 6} padding={{ trailing: trailingInset }}>
-        <LogoBadge images={images} provider={a.provider} size={dense ? 14 : mode === 'largeTwo' ? 20 : 15} />
-        <Text font={dense ? 12.5 : mode === 'largeTwo' ? 15 : 12.5} fontWeight="semibold" foregroundStyle={palette.ink} lineLimit={1} minScaleFactor={0.75}>
-          {displayName(a, c.displayNames)}
-        </Text>
-        {status ? <Pill text={compact || dense ? '异常' : status} fg={pillStyle.fg} bg={pillStyle.bg} font={8.5} /> : null}
-        <Spacer />
-        {dense ? (
-          <Text font={9.5} foregroundStyle={palette.secondary} monospacedDigit lineLimit={1} minScaleFactor={0.7}>
-            {todayCompact(a, now)}
-          </Text>
-        ) : resetLink}
+      <HStack spacing={big ? 9 : dense ? 6 : 7} padding={{ trailing: trailingInset }}>
+        <ProviderIcon images={images} provider={a.provider} size={big ? 26 : dense ? 15 : mode === 'largeTwo' ? 20 : mode === 'mediumOne' ? 20 : 17} />
+        <VStack alignment="leading" spacing={1} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+          <HStack spacing={5}>
+            <Text
+              font={big ? 18 : dense ? 12.5 : mode === 'largeTwo' ? 15 : mode === 'mediumOne' ? 15 : 13}
+              fontWeight="semibold"
+              foregroundStyle={palette.ink}
+              lineLimit={1}
+              minScaleFactor={0.75}
+            >
+              {displayName(a, c.displayNames)}
+            </Text>
+            {status ? (
+              <Text font={compact || dense ? 9 : 10} fontWeight="medium" foregroundStyle={statusColor} lineLimit={1}>
+                {compact || dense ? '异常' : status}
+              </Text>
+            ) : null}
+            <Spacer />
+            {dense ? (
+              <Text font={9.5} foregroundStyle={palette.secondary} monospacedDigit lineLimit={1} minScaleFactor={0.7}>
+                {todayCompact(a, now)}
+              </Text>
+            ) : resetLink}
+          </HStack>
+          {big && credits && credits.available !== null ? (
+            <Text font={11} foregroundStyle={palette.secondary} lineLimit={1}>
+              重置券 {credits.available} 次 · 缓存
+            </Text>
+          ) : null}
+        </VStack>
       </HStack>
+
+      {big ? <HDivider /> : null}
+
       <VStack alignment="leading" frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'center' }}>
         {meters}
       </VStack>
+
       {mode === 'mediumTwo' ? (
-        <Text font={9} foregroundStyle={palette.muted} monospacedDigit lineLimit={1} minScaleFactor={0.7}>
+        <Text font={9} foregroundStyle={palette.secondary} monospacedDigit lineLimit={1} minScaleFactor={0.7}>
           {todayCompact(a, now)}
         </Text>
       ) : mode === 'largeTwo' ? (
@@ -332,6 +300,16 @@ function AccountCard({ account: a, config: c, mode, images, now, trailingInset =
             </Text>
           ) : null}
         </HStack>
+      ) : big ? (
+        <VStack alignment="leading" spacing={9} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+          <HDivider />
+          <HStack spacing={8}>
+            <Text font={12} fontWeight="medium" foregroundStyle={palette.ink} monospacedDigit lineLimit={1} minScaleFactor={0.75}>
+              {todayUsage(a, c, now)}
+            </Text>
+            <Spacer />
+          </HStack>
+        </VStack>
       ) : null}
     </VStack>
   )
@@ -362,43 +340,54 @@ export function WidgetView({
   const large = family === 'systemLarge'
   const layout = widgetLayout(family, accounts.length)
   const showTopBar = (layout === 'largeTwo' || layout === 'largeRows') && accounts.length > 0
+  const isWarning = !!notice && !config.demo
   const refreshControl = accounts.length ? (
-    <RefreshButton accountIDs={config.accountIDs} configIdentity={rootIdentity} parameter={parameter} family={family} />
+    <RefreshButton
+      accountIDs={config.accountIDs}
+      configIdentity={rootIdentity}
+      parameter={parameter}
+      family={family}
+      size={small ? 11 : 11.5}
+    />
   ) : null
 
   return (
-    <VStack spacing={0} frame={displaySize} widgetBackground={palette.background}>
+    <VStack spacing={0} frame={displaySize} widgetBackground={palette.surface}>
       <VStack
-        padding={{ horizontal: small ? 11 : 12, vertical: large ? 11 : 9 }}
+        padding={{ horizontal: small ? 12 : large ? 15 : 14, vertical: large ? 13 : 10 }}
         frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}
       >
         <VStack
           overlay={!showTopBar && refreshControl ? { alignment: 'topTrailing', content: refreshControl } : undefined}
           alignment="leading"
-          spacing={large ? 7 : 5}
+          spacing={large ? 8 : 4}
           frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}
         >
           {showTopBar ? (
-            <HStack spacing={6}>
-              <Text font={12.5} fontWeight="semibold" foregroundStyle={palette.secondary} lineLimit={1}>
-                Sub2API 用量看板
-              </Text>
-              {notice ? <Pill text={notice} fg={palette.amber} bg={palette.amberSoft} font={8.5} /> : null}
-              <Spacer />
-              {refreshControl}
-            </HStack>
+            <VStack alignment="leading" spacing={6} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+              <HStack spacing={6}>
+                <Text font={11.5} fontWeight="semibold" foregroundStyle={palette.secondary} lineLimit={1}>
+                  Sub2API
+                </Text>
+                {isWarning ? (
+                  <Text font={10} foregroundStyle={palette.amber} lineLimit={1} minScaleFactor={0.8}>
+                    · {notice}
+                  </Text>
+                ) : null}
+                <Spacer />
+                {refreshControl}
+              </HStack>
+              <HDivider />
+            </VStack>
           ) : null}
 
           {accounts.length === 0 ? (
             <VStack
               alignment="leading"
               spacing={6}
-              padding={12}
               frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'center' }}
-              background={palette.card}
-              clipShape={{ type: 'rect', cornerRadius: 14 }}
             >
-              <Text font={15} fontWeight="semibold" foregroundStyle={palette.ink}>
+              <Text font={16} fontWeight="semibold" foregroundStyle={palette.ink}>
                 连接你的用量
               </Text>
               <Text font={12} foregroundStyle={palette.secondary} lineLimit={3}>
@@ -406,35 +395,29 @@ export function WidgetView({
               </Text>
             </VStack>
           ) : layout === 'mediumOne' ? (
-            <AccountCard images={images} account={accounts[0]} config={config} mode="mediumOne" now={now} trailingInset={28} />
+            <AccountSection images={images} account={accounts[0]} config={config} mode="mediumOne" now={now} trailingInset={24} />
           ) : layout === 'small' ? (
-            <AccountCard images={images} account={accounts[0]} config={config} mode="small" now={now} trailingInset={24} />
+            <AccountSection images={images} account={accounts[0]} config={config} mode="small" now={now} trailingInset={20} />
           ) : layout === 'mediumTwo' ? (
-            <HStack alignment="top" spacing={7} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
-              {accounts.map((a, index) => (
-                <AccountCard
-                  images={images}
-                  key={String(a.id)}
-                  account={a}
-                  config={config}
-                  mode="mediumTwo"
-                  now={now}
-                  trailingInset={index === accounts.length - 1 ? 22 : 0}
-                />
-              ))}
+            <HStack alignment="top" spacing={11} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
+              <AccountSection images={images} account={accounts[0]} config={config} mode="mediumTwo" now={now} />
+              <VDivider />
+              <AccountSection images={images} account={accounts[1]} config={config} mode="mediumTwo" now={now} trailingInset={20} />
             </HStack>
+          ) : layout === 'largeOne' ? (
+            <AccountSection images={images} account={accounts[0]} config={config} mode="largeOne" now={now} trailingInset={24} />
           ) : (
-            <VStack spacing={layout === 'largeRows' ? 6 : 9} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
-              {accounts.map((a) => (
-                <AccountCard
-                  images={images}
+            <VStack spacing={layout === 'largeRows' ? 6 : 10} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
+              {accounts.map((a, index) => (
+                <VStack
                   key={String(a.id)}
-                  account={a}
-                  config={config}
-                  mode={layout}
-                  now={now}
-                  trailingInset={layout === 'largeOne' ? 28 : 0}
-                />
+                  alignment="leading"
+                  spacing={layout === 'largeRows' ? 6 : 10}
+                  frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}
+                >
+                  {index > 0 ? <HDivider /> : null}
+                  <AccountSection images={images} account={a} config={config} mode={layout} now={now} />
+                </VStack>
               ))}
             </VStack>
           )}
@@ -443,42 +426,42 @@ export function WidgetView({
             <HStack spacing={6} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
               {layout === 'small' ? (
                 <>
-                  <Text font={9.5} foregroundStyle={palette.secondary} monospacedDigit lineLimit={1} minScaleFactor={0.7}>
-                    {notice || todayCompact(accounts[0], now)}
+                  <Text
+                    font={9}
+                    foregroundStyle={isWarning ? palette.amber : palette.secondary}
+                    monospacedDigit
+                    lineLimit={1}
+                    minScaleFactor={0.7}
+                  >
+                    {isWarning ? notice : todayCompact(accounts[0], now)}
                   </Text>
                   <Spacer />
-                  <Text font={9.5} foregroundStyle={palette.muted} monospacedDigit lineLimit={1}>
-                    {shortTime(oldestSuccessfulRead(accounts))}
+                  <Text font={9} foregroundStyle={palette.muted} monospacedDigit lineLimit={1}>
+                    {config.demo ? '演示' : shortTime(oldestSuccessfulRead(accounts))}
                   </Text>
                 </>
               ) : layout === 'mediumOne' ? (
                 <>
-                  <Text font={10.5} foregroundStyle={palette.secondary} monospacedDigit lineLimit={1} minScaleFactor={0.7}>
+                  <Text font={10} foregroundStyle={palette.secondary} monospacedDigit lineLimit={1} minScaleFactor={0.7}>
                     {todayUsage(accounts[0], config, now)}
                   </Text>
                   <Spacer />
-                  {notice ? (
+                  {isWarning ? (
                     <Text font={9.5} foregroundStyle={palette.amber} lineLimit={1} minScaleFactor={0.75}>
                       {notice}
                     </Text>
                   ) : null}
-                  <Text font={10} foregroundStyle={palette.muted} monospacedDigit lineLimit={1} minScaleFactor={0.75}>
-                    {updateFooter(accounts)}
+                  <Text font={9.5} foregroundStyle={palette.muted} monospacedDigit lineLimit={1} minScaleFactor={0.75}>
+                    {config.demo ? `演示 · ${shortTime(oldestSuccessfulRead(accounts))}` : updateFooter(accounts)}
                   </Text>
                 </>
               ) : (
                 <>
-                  {!showTopBar && notice ? (
-                    <Text font={9.5} foregroundStyle={palette.amber} lineLimit={1} minScaleFactor={0.75}>
-                      {notice}
-                    </Text>
-                  ) : (
-                    <Text font={9.5} foregroundStyle={palette.muted} lineLimit={1}>
-                      {config.demo ? '演示模式' : `共 ${accounts.length} 个账号`}
-                    </Text>
-                  )}
+                  <Text font={9.5} foregroundStyle={isWarning ? palette.amber : palette.muted} lineLimit={1} minScaleFactor={0.75}>
+                    {isWarning ? notice : config.demo ? '演示数据' : `共 ${accounts.length} 个账号`}
+                  </Text>
                   <Spacer />
-                  <Text font={10} foregroundStyle={palette.muted} monospacedDigit lineLimit={1} minScaleFactor={0.75}>
+                  <Text font={9.5} foregroundStyle={palette.muted} monospacedDigit lineLimit={1} minScaleFactor={0.75}>
                     {updateFooter(accounts)}
                   </Text>
                 </>

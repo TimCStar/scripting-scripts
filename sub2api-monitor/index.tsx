@@ -229,16 +229,9 @@ function Setup() {
         <ResetPanel />
 
         <Section header={<Text>小组件预览 · v1.3.0</Text>}>
-          <HStack spacing={14}>
+          <HStack spacing={16}>
             {(['openai', 'anthropic', 'antigravity'] as const).map((provider) => (
-              <VStack
-                key={provider}
-                frame={{ width: 38, height: 38, alignment: 'center' }}
-                background={palette.iconTile}
-                clipShape={{ type: 'rect', cornerRadius: 10 }}
-              >
-                <ProviderIcon provider={provider} size={26} images={artwork.images} />
-              </VStack>
+              <ProviderIcon key={provider} provider={provider} size={26} images={artwork.images} />
             ))}
             <Spacer />
           </HStack>

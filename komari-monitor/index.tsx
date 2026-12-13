@@ -25,11 +25,11 @@ import {
 } from './model'
 import {
   palette,
+  HDivider,
   NodeCard,
   Reading,
   UpdateNote,
   SiteBrand,
-  StatusPill,
   ConnectionIssue,
 } from './ui'
 import { Settings } from './settings'
@@ -105,55 +105,48 @@ export function Dashboard() {
         <VStack alignment="leading" spacing={12} padding={{ vertical: 8 }}>
           <HStack spacing={8}>
             <SiteBrand snapshot={m.snapshot} size={17} />
-            <StatusPill
-              label={m.liveNote}
-              fg={
+            <Text
+              font={11.5}
+              fontWeight="medium"
+              foregroundStyle={
                 m.error
                   ? palette.red
                   : m.snapshot.cached
                     ? palette.amber
                     : palette.teal
               }
-              bg={
-                m.error
-                  ? palette.redSoft
-                  : m.snapshot.cached
-                    ? palette.amberSoft
-                    : palette.tealSoft
-              }
-              font={10}
-            />
+              lineLimit={1}
+            >
+              {m.liveNote}
+            </Text>
           </HStack>
           {m.error ? (
             <ConnectionIssue message={m.error} busy={m.busy} retry={m.reload} />
           ) : null}
-          <HStack spacing={8}>
+          <HStack spacing={16}>
             <Reading
               title="在线"
               value={m.snapshot.cached ? '—' : String(online)}
               tone={palette.teal}
-              card
             />
             <Reading
               title="离线"
               value={m.snapshot.cached ? '—' : String(offline)}
               tone={offline > 0 ? palette.red : undefined}
-              card
             />
-            <Reading title="全部节点" value={String(nodes.length)} card />
+            <Reading title="全部节点" value={String(nodes.length)} />
           </HStack>
-          <HStack spacing={8}>
+          <HDivider />
+          <HStack spacing={16}>
             <Reading
               title="↓ 当前合计下载"
               value={speed(sum('down'))}
               tone={palette.blue}
-              card
             />
             <Reading
               title="↑ 当前合计上传"
               value={speed(sum('up'))}
               tone={palette.teal}
-              card
             />
           </HStack>
           <HStack spacing={14}>

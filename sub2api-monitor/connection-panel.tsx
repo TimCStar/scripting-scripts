@@ -1,9 +1,9 @@
-import { Section, Text, Button, VStack, HStack, Spacer, ProgressView, useState, fetch, Widget } from 'scripting'
-import { barPercent, type AccountView } from './model'
+import { Section, Text, Button, VStack, HStack, Spacer, useState, fetch, Widget } from 'scripting'
+import { type AccountView } from './model'
 import { readConfig, readCache, identity } from './state'
 import { refreshMonitor } from './refresh'
 import { accountRequestStatus, amountStatus, displayName, resetTime, visibleWindows, windowDollars, countdown, todayUsage } from './display'
-import { palette, meterTone } from './theme'
+import { palette, pixelCellColor, valueTone } from './theme'
 
 let reading = false
 
@@ -82,10 +82,8 @@ export function ConnectionPanel() {
             key={String(a.id)}
             alignment="leading"
             spacing={6}
-            padding={10}
+            padding={{ vertical: 4 }}
             frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-            background={palette.surface}
-            clipShape={{ type: 'rect', cornerRadius: 12 }}
           >
             <HStack spacing={6}>
               <Text font={15} fontWeight="semibold" foregroundStyle={palette.ink}>
@@ -104,19 +102,30 @@ export function ConnectionPanel() {
               {accountRequestStatus(a, current)}
             </Text>
             {windows.map((w, i) => {
-              const tone = meterTone(w.percent)
+              const tone = valueTone(w.percent)
               return (
-                <VStack key={'win-' + i} alignment="leading" spacing={3} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+                <VStack key={'win-' + i} alignment="leading" spacing={4} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
                   <HStack spacing={6}>
                     <Text font={12} fontWeight="semibold" foregroundStyle={palette.ink}>{w.label}</Text>
                     <Spacer />
-                    <Text font={12} fontWeight="bold" monospacedDigit foregroundStyle={tone}>
+                    <Text font={13} fontWeight="bold" monospacedDigit foregroundStyle={tone}>
                       {w.percent === null ? '未知' : `${Math.round(w.percent)}%`}
                     </Text>
                   </HStack>
-                  {w.percent !== null ? (
-                    <ProgressView value={(barPercent(w.percent) ?? 0) / 100} total={1} progressViewStyle="linear" tint={tone} />
-                  ) : null}
+                  <VStack spacing={3} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+                    {[0, 1].map((r) => (
+                      <HStack key={String(r)} spacing={3} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+                        {Array.from({ length: 24 }, (_, c) => (
+                          <VStack
+                            key={String(c)}
+                            frame={{ width: 5, height: 5 }}
+                            background={pixelCellColor(w.percent, c, r, 24, 2, false, true)}
+                            clipShape={{ type: 'rect', cornerRadius: 2.5 }}
+                          />
+                        ))}
+                      </HStack>
+                    ))}
+                  </VStack>
                   <HStack spacing={6}>
                     {w.label === '7d' ? (
                       <Text font={11} foregroundStyle={palette.secondary} monospacedDigit>{windowDollars(w, config, now)}</Text>

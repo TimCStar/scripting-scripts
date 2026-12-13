@@ -1,12 +1,12 @@
 {
   "Komari-Nightflight.scripting": {
-    "sha256": "2aa0b41410521c43aa0bc3e2ec4c00511a888c045cc126772d1f056180be2dfe",
-    "bytes": 49337,
+    "sha256": "6f2a72c9a7508c2eb6e423925b21e49501522c624766f53eca445b01d7bad121",
+    "bytes": 48857,
     "files": 14
   },
   "Komari-Nightflight-source.zip": {
-    "sha256": "f78f280d4db36790822b25135746a3394ea87808d6eea3d1891ba5971eae9f79",
-    "bytes": 1000832,
+    "sha256": "e70438b194588e39fffb576667e76f5d8aa9fa0f488c4aa522752b3552af4496",
+    "bytes": 780798,
     "files": 25
   }
 }

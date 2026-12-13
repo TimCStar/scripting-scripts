@@ -23,39 +23,21 @@ import {
 
 export type AdaptiveColor = { light: string; dark: string }
 
+/** Seamless Apple native HIG palette — matches first-party iOS Calendar/Reminders widgets. */
 export const palette = {
+  surface: { light: '#FFFFFF', dark: '#1C1C1E' },
+  divider: { light: '#E5E5EA', dark: '#2C2C2E' },
   ink: { light: '#1C1C1E', dark: '#F5F5F7' },
-  secondary: { light: '#636366', dark: '#A1A1AA' },
-  muted: { light: '#8E8E93', dark: '#7C808E' },
+  secondary: { light: '#6E6E73', dark: '#98989D' },
+  muted: { light: '#AEAEB2', dark: '#636366' },
   accent: { light: '#4F46E5', dark: '#818CF8' },
-  accentSoft: { light: '#EEF0FF', dark: '#232645' },
-  green: { light: '#10B981', dark: '#34D399' },
-  greenSoft: { light: '#E6F7F1', dark: '#143329' },
-  amber: { light: '#D97706', dark: '#FBBF24' },
-  amberSoft: { light: '#FEF3C7', dark: '#3A2B13' },
-  red: { light: '#DC2626', dark: '#FF6961' },
-  redSoft: { light: '#FEE2E2', dark: '#3D1B20' },
-  wash: { light: '#F2F4F8', dark: '#262A38' },
-  chip: { light: '#E8ECF4', dark: '#2B3040' },
-  card: { light: '#FFFFFF', dark: '#1F222E' },
-  gradient: {
-    light: {
-      gradient: [
-        { color: '#F8F9FC', location: 0 },
-        { color: '#EEF1F8', location: 1 },
-      ],
-      startPoint: { x: 0, y: 0 },
-      endPoint: { x: 1, y: 1 },
-    },
-    dark: {
-      gradient: [
-        { color: '#161822', location: 0 },
-        { color: '#0E1018', location: 1 },
-      ],
-      startPoint: { x: 0, y: 0 },
-      endPoint: { x: 1, y: 1 },
-    },
-  },
+  accentSoft: { light: '#F3F4FA', dark: '#262730' },
+  green: { light: '#28A745', dark: '#30D158' },
+  amber: { light: '#D97706', dark: '#FF9F0A' },
+  red: { light: '#DC2626', dark: '#FF453A' },
+  wash: { light: '#F2F2F7', dark: '#2C2C2E' },
+  card: { light: '#FFFFFF', dark: '#1C1C1E' },
+  gradient: { light: '#FFFFFF', dark: '#1C1C1E' },
 } as const
 
 export function tone(d: Due | null): AdaptiveColor {
@@ -66,39 +48,8 @@ export function tone(d: Due | null): AdaptiveColor {
       : palette.accent
 }
 
-export function toneSoft(d: Due | null): AdaptiveColor {
-  return d && d.days < 0
-    ? palette.redSoft
-    : d && d.days <= 3
-      ? palette.amberSoft
-      : palette.accentSoft
-}
-
-export function BadgePill({
-  label,
-  fg,
-  bg,
-  font = 9.5,
-}: {
-  label: string
-  fg: AdaptiveColor
-  bg: AdaptiveColor
-  font?: number
-}) {
-  return (
-    <Text
-      font={font}
-      fontWeight="semibold"
-      foregroundStyle={fg}
-      padding={{ horizontal: 6, vertical: 2 }}
-      background={bg}
-      clipShape={{ type: 'rect', cornerRadius: 6 }}
-      lineLimit={1}
-      minScaleFactor={0.8}
-    >
-      {label}
-    </Text>
-  )
+export function HDivider() {
+  return <VStack frame={{ maxWidth: 'infinity', height: 0.5 }} background={palette.divider} />
 }
 
 export function SubscriptionIcon({
@@ -121,7 +72,7 @@ export function SubscriptionIcon({
 
 export function WidgetIcon({
   s,
-  size = 34,
+  size = 32,
 }: {
   s: Subscription
   size?: number
@@ -142,7 +93,7 @@ function IconContent({
   logo: ReturnType<typeof readLogo>
   onAppear?: () => Promise<void>
 }) {
-  const radius = Math.round(size * 0.27)
+  const radius = Math.round(size * 0.25)
   if (logo) {
     return (
       <VStack
@@ -158,7 +109,7 @@ function IconContent({
             renderingMode="original"
             widgetAccentedRenderingMode="fullColor"
             scaleToFit
-            frame={{ width: size - 6, height: size - 6 }}
+            frame={{ width: size - 4, height: size - 4 }}
           />
         ) : (
           <Image
@@ -167,7 +118,7 @@ function IconContent({
             renderingMode="original"
             widgetAccentedRenderingMode="fullColor"
             scaleToFit
-            frame={{ width: size - 6, height: size - 6 }}
+            frame={{ width: size - 4, height: size - 4 }}
           />
         )}
       </VStack>
@@ -177,7 +128,7 @@ function IconContent({
     <Text
       onAppear={onAppear}
       font={Math.round(size * 0.44)}
-      fontWeight="bold"
+      fontWeight="semibold"
       foregroundStyle={palette.accent}
       frame={{ width: size, height: size, alignment: 'center' }}
       background={palette.accentSoft}
@@ -209,7 +160,7 @@ export function Note({
       lineLimit={1}
       minScaleFactor={0.75}
     >
-      {demo ? '演示 · ' : snapshot.cached ? '旧快照 · ' : '已同步 · '}
+      {demo ? '演示 · ' : snapshot.cached ? '旧快照 · ' : ''}
       {time}
     </Text>
   )
@@ -243,7 +194,7 @@ export function SubscriptionPrice({
   )
   const reference = converted ? (
     <Text
-      font={compact ? 8.5 : 10}
+      font={compact ? 8.5 : 10.5}
       foregroundStyle={palette.muted}
       monospacedDigit
       lineLimit={1}
@@ -296,35 +247,32 @@ export function SubscriptionRow({
 
   return (
     <HStack
-      spacing={dense ? 8 : 12}
+      spacing={dense ? 9 : 12}
       padding={{ vertical: dense ? 0 : 6 }}
       frame={{ maxWidth: 'infinity', alignment: 'leading' }}
     >
       {widget ? (
-        <WidgetIcon s={s} size={iconSize || 28} />
+        <WidgetIcon s={s} size={iconSize || 26} />
       ) : (
-        <SubscriptionIcon s={s} size={dense ? 30 : 42} />
+        <SubscriptionIcon s={s} size={dense ? 28 : 40} />
       )}
       <VStack
         alignment="leading"
-        spacing={dense ? 2 : 4}
+        spacing={dense ? 2 : 3}
         frame={{ maxWidth: 'infinity', alignment: 'leading' }}
       >
-        <HStack spacing={4}>
+        <Text
+          font={dense ? 12.5 : 15.5}
+          fontWeight="semibold"
+          foregroundStyle={palette.ink}
+          lineLimit={1}
+          minScaleFactor={0.75}
+        >
+          {s.name}
+        </Text>
+        <HStack spacing={4} alignment="firstTextBaseline">
           <Text
-            font={dense ? 12.5 : 15.5}
-            fontWeight="semibold"
-            foregroundStyle={palette.ink}
-            lineLimit={1}
-            minScaleFactor={0.75}
-          >
-            {s.pinned ? '★ ' : ''}
-            {s.name}
-          </Text>
-        </HStack>
-        <HStack spacing={5} alignment="firstTextBaseline">
-          <Text
-            font={dense ? 9 : 11.5}
+            font={dense ? 9.5 : 11.5}
             foregroundStyle={palette.secondary}
             lineLimit={1}
             minScaleFactor={0.8}
@@ -336,12 +284,19 @@ export function SubscriptionRow({
               : `${displayCategory(config, s.category)} · ${cycleLabel(s)}${s.autoRenew ? ' · 自动续订' : ''}`}
           </Text>
           {dense && d ? (
-            <BadgePill label={dueLabel(d)} fg={tone(d)} bg={toneSoft(d)} font={8.5} />
+            <Text
+              font={9.5}
+              fontWeight="semibold"
+              foregroundStyle={tone(d)}
+              lineLimit={1}
+            >
+              {dueLabel(d)}
+            </Text>
           ) : null}
         </HStack>
         {((!dense && s.paymentMethod) || (metadata && metaText)) ? (
           <Text
-            font={dense ? 8.5 : 11}
+            font={dense ? 9 : 11}
             foregroundStyle={palette.muted}
             lineLimit={1}
           >
@@ -349,15 +304,22 @@ export function SubscriptionRow({
           </Text>
         ) : null}
       </VStack>
-      <VStack alignment="trailing" spacing={dense ? 1 : 4}>
+      <VStack alignment="trailing" spacing={dense ? 1 : 3}>
         <SubscriptionPrice
           s={s}
-          font={dense ? 11.5 : 14.5}
+          font={dense ? 12 : 14.5}
           compact={dense}
           alignment="trailing"
         />
         {!dense && d ? (
-          <BadgePill label={dueLabel(d)} fg={tone(d)} bg={toneSoft(d)} font={10} />
+          <Text
+            font={11.5}
+            fontWeight="semibold"
+            foregroundStyle={tone(d)}
+            lineLimit={1}
+          >
+            {dueLabel(d)}
+          </Text>
         ) : null}
       </VStack>
     </HStack>
@@ -376,21 +338,18 @@ export function Metric({
   return (
     <VStack
       alignment="leading"
-      spacing={4}
-      padding={{ horizontal: 11, vertical: 10 }}
+      spacing={3}
       frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-      background={palette.wash}
-      clipShape={{ type: 'rect', cornerRadius: 12 }}
     >
       <Text
-        font={24}
+        font={28}
         fontWeight="bold"
         foregroundStyle={tint || palette.ink}
         monospacedDigit
       >
         {value}
       </Text>
-      <Text font={11} foregroundStyle={palette.secondary}>
+      <Text font={11.5} foregroundStyle={palette.secondary}>
         {title}
       </Text>
     </VStack>
@@ -412,11 +371,11 @@ export function Overview({
     ),
     sums = totals(next)
   return (
-    <VStack alignment="leading" spacing={12} padding={{ vertical: 6 }}>
+    <VStack alignment="leading" spacing={14} padding={{ vertical: 6 }}>
       <HStack spacing={6}>
         <Image
           systemName="calendar.badge.clock"
-          font={14}
+          font={13}
           foregroundStyle={palette.accent}
         />
         <Text font={13} fontWeight="semibold" foregroundStyle={palette.accent}>
@@ -425,7 +384,7 @@ export function Overview({
         <Spacer />
         <Note snapshot={snapshot} demo={config.mode === 'demo'} />
       </HStack>
-      <HStack spacing={8}>
+      <HStack spacing={16}>
         <Metric
           title="全部订阅"
           value={String(snapshot.subscriptions.length)}
@@ -441,15 +400,13 @@ export function Overview({
           tint={overdue.length ? palette.red : undefined}
         />
       </HStack>
+      <HDivider />
       <VStack
         alignment="leading"
-        spacing={4}
-        padding={12}
+        spacing={3}
         frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-        background={palette.accentSoft}
-        clipShape={{ type: 'rect', cornerRadius: 14 }}
       >
-        <Text font={10.5} fontWeight="semibold" foregroundStyle={palette.accent}>
+        <Text font={11} foregroundStyle={palette.secondary}>
           未来 7 天 · 标价合计
         </Text>
         <Text
@@ -462,14 +419,14 @@ export function Overview({
         >
           {sums.length ? sums.join('  ·  ') : '暂无即将到期的账单'}
         </Text>
-        <Text font={10} foregroundStyle={palette.secondary}>
+        <Text font={10.5} foregroundStyle={palette.muted}>
           分币种 · 分摊前 · 含试用与权益期参考价
         </Text>
       </VStack>
       {snapshot.notice ? (
         <Text
           font={11.5}
-          foregroundStyle={snapshot.cached && config.mode !== 'demo' ? palette.amber : palette.secondary}
+          foregroundStyle={snapshot.cached && config.mode !== 'demo' ? palette.amber : palette.muted}
         >
           {snapshot.notice}
         </Text>

@@ -30,7 +30,7 @@ import {
   type Subscription,
   type Config,
 } from './model'
-import { palette, SubscriptionIcon, SubscriptionPrice, BadgePill, tone, toneSoft } from './ui'
+import { palette, HDivider, SubscriptionIcon, SubscriptionPrice, tone } from './ui'
 import { errorMessage } from './client'
 import {
   displayCategory,
@@ -165,30 +165,31 @@ export function Detail({ id, home }: { id: string; home?: () => any }) {
                     {s.name}
                   </Text>
                   <HStack spacing={6}>
-                    <BadgePill
-                      label={statuses[s.status]}
-                      fg={s.status === 'active' ? palette.green : s.status === 'trial' ? palette.amber : palette.secondary}
-                      bg={s.status === 'active' ? palette.greenSoft : s.status === 'trial' ? palette.amberSoft : palette.wash}
-                      font={10.5}
-                    />
+                    <Text
+                      font={12.5}
+                      fontWeight="semibold"
+                      foregroundStyle={s.status === 'active' ? palette.green : s.status === 'trial' ? palette.amber : palette.secondary}
+                    >
+                      {statuses[s.status]}
+                    </Text>
                     <Text font={12.5} foregroundStyle={palette.secondary}>
-                      {cycleLabel(s)}
+                      · {cycleLabel(s)}
                     </Text>
                   </HStack>
                 </VStack>
               </HStack>
+              <HDivider />
               <HStack
                 spacing={10}
-                padding={12}
                 frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-                background={palette.wash}
-                clipShape={{ type: 'rect', cornerRadius: 14 }}
               >
-                <SubscriptionPrice s={s} font={22} />
+                <SubscriptionPrice s={s} font={24} />
                 <Spacer />
                 {d ? (
-                  <VStack alignment="trailing" spacing={4}>
-                    <BadgePill label={dueLabel(d)} fg={tone(d)} bg={toneSoft(d)} font={11} />
+                  <VStack alignment="trailing" spacing={3}>
+                    <Text font={14} fontWeight="semibold" foregroundStyle={tone(d)}>
+                      {dueLabel(d)}
+                    </Text>
                     <Text font={11.5} foregroundStyle={palette.secondary} monospacedDigit>
                       {d.date} · {dueTypes[d.type]}
                     </Text>

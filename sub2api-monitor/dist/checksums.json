@@ -1,12 +1,12 @@
 {
   "Sub2API-Monitor.scripting": {
-    "sha256": "12fceef4f24c6cce62a5ea1bd2237abe385b8933d7719deb6b3a19605ab0d9a6",
-    "bytes": 326144,
+    "sha256": "31df1c83ebc865400b581816fba1484f38d1fb25e5aa4ab2dc4fc116fb37f7fa",
+    "bytes": 328447,
     "files": 37
   },
   "Sub2API-Monitor-source.zip": {
-    "sha256": "567598f01c6ba9e3a20a595cb6a0d7bf5cca8f95a34c3e543c4a77f0ced7094e",
-    "bytes": 1408926,
-    "files": 58
+    "sha256": "a8f76f8f135c93e5629067e390d8dfa5eb75ad9d307b73d5857f7b28bb90060c",
+    "bytes": 1179856,
+    "files": 59
   }
 }

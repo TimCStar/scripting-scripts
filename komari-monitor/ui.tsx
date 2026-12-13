@@ -28,42 +28,31 @@ import {
 
 export type AdaptiveColor = { light: string; dark: string }
 
+/** Seamless Apple native HIG palette — matches first-party iOS Stocks/Activity widgets. */
 export const palette = {
+  surface: { light: '#FFFFFF', dark: '#1C1C1E' },
+  divider: { light: '#E5E5EA', dark: '#2C2C2E' },
   ink: { light: '#1C1C1E', dark: '#F5F5F7' },
-  secondary: { light: '#636366', dark: '#A1A1AA' },
-  muted: { light: '#8E8E93', dark: '#7C808E' },
-  teal: { light: '#10B981', dark: '#34D399' },
-  tealSoft: { light: '#E6F7F1', dark: '#143329' },
-  blue: { light: '#007AFF', dark: '#409CFF' },
-  blueSoft: { light: '#E8F2FF', dark: '#1B2D47' },
-  amber: { light: '#D97706', dark: '#FBBF24' },
-  amberSoft: { light: '#FEF3C7', dark: '#3A2B13' },
-  red: { light: '#DC2626', dark: '#FF6961' },
-  redSoft: { light: '#FEE2E2', dark: '#3D1B20' },
-  canvas: { light: '#F2F4F8', dark: '#0E1016' },
-  card: { light: '#FFFFFF', dark: '#1E212B' },
-  line: { light: '#E5E8F0', dark: '#2A2E3B' },
-  wash: { light: '#F2F4F8', dark: '#262A36' },
-  chip: { light: '#E8ECF4', dark: '#2B303E' },
-  gradient: {
-    light: {
-      gradient: [
-        { color: '#F6F8FC', location: 0 },
-        { color: '#ECEFF6', location: 1 },
-      ],
-      startPoint: { x: 0, y: 0 },
-      endPoint: { x: 1, y: 1 },
-    },
-    dark: {
-      gradient: [
-        { color: '#151821', location: 0 },
-        { color: '#0D0F16', location: 1 },
-      ],
-      startPoint: { x: 0, y: 0 },
-      endPoint: { x: 1, y: 1 },
-    },
-  },
+  secondary: { light: '#6E6E73', dark: '#98989D' },
+  muted: { light: '#AEAEB2', dark: '#636366' },
+  teal: { light: '#28A745', dark: '#30D158' },
+  blue: { light: '#007AFF', dark: '#0A84FF' },
+  amber: { light: '#D97706', dark: '#FF9F0A' },
+  red: { light: '#DC2626', dark: '#FF453A' },
+  canvas: { light: '#F2F2F7', dark: '#000000' },
+  card: { light: '#FFFFFF', dark: '#1C1C1E' },
+  line: { light: '#E5E5EA', dark: '#2C2C2E' },
+  wash: { light: '#F2F2F7', dark: '#2C2C2E' },
+  gradient: { light: '#FFFFFF', dark: '#1C1C1E' },
 } as const
+
+export function HDivider() {
+  return <VStack frame={{ maxWidth: 'infinity', height: 0.5 }} background={palette.divider} />
+}
+
+export function VDivider() {
+  return <VStack frame={{ width: 0.5, maxHeight: 'infinity' }} background={palette.divider} />
+}
 
 export function loadTone(
   value: number | null | undefined,
@@ -73,33 +62,6 @@ export function loadTone(
   if (value >= 90) return palette.red
   if (value >= 75) return palette.amber
   return normal
-}
-
-export function StatusPill({
-  label,
-  fg,
-  bg,
-  font = 9.5,
-}: {
-  label: string
-  fg: AdaptiveColor
-  bg: AdaptiveColor
-  font?: number
-}) {
-  return (
-    <Text
-      font={font}
-      fontWeight="semibold"
-      foregroundStyle={fg}
-      padding={{ horizontal: 6, vertical: 2 }}
-      background={bg}
-      clipShape={{ type: 'rect', cornerRadius: 6 }}
-      lineLimit={1}
-      minScaleFactor={0.8}
-    >
-      {label}
-    </Text>
-  )
 }
 
 export function SiteBrand({
@@ -124,7 +86,7 @@ export function SiteBrand({
       ) : (
         <Image
           systemName="server.rack"
-          font={size + 1}
+          font={size + 0.5}
           foregroundStyle={palette.blue}
         />
       )}
@@ -153,11 +115,8 @@ export function ConnectionIssue({
   return (
     <VStack
       alignment="leading"
-      spacing={8}
-      padding={10}
+      spacing={6}
       frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-      background={palette.redSoft}
-      clipShape={{ type: 'rect', cornerRadius: 12 }}
     >
       <Text font={13} fontWeight="medium" foregroundStyle={palette.red}>
         {message}
@@ -180,7 +139,7 @@ export function TrafficMeter({
     limit =
       node.trafficLimit && node.trafficLimit > 0 ? node.trafficLimit : null,
     value = ratio(amount, limit)
-  const font = fontSize ?? (compact ? 9 : 12)
+  const font = fontSize ?? (compact ? 9.5 : 12)
   const barColor =
     value !== null && value >= 90
       ? palette.red
@@ -190,7 +149,7 @@ export function TrafficMeter({
   return (
     <VStack
       alignment="leading"
-      spacing={compact ? 2 : 5}
+      spacing={compact ? 2.5 : 5}
       frame={{ maxWidth: 'infinity', alignment: 'leading' }}
     >
       <HStack spacing={4}>
@@ -227,7 +186,7 @@ export function TrafficMeter({
       <Text
         font={font}
         monospacedDigit
-        foregroundStyle={palette.muted}
+        foregroundStyle={palette.secondary}
         lineLimit={1}
         minScaleFactor={0.7}
       >
@@ -257,7 +216,7 @@ export function ProbeReading({
   return (
     <VStack
       alignment="leading"
-      spacing={compact ? 0 : 5}
+      spacing={compact ? 0 : 4}
       frame={{ maxWidth: 'infinity' }}
     >
       {!compact ? (
@@ -267,10 +226,10 @@ export function ProbeReading({
       ) : null}
       <HStack spacing={4}>
         <Text
-          font={fontSize ?? (compact ? 9 : 12)}
+          font={fontSize ?? (compact ? 9.5 : 12)}
           fontWeight="medium"
           monospacedDigit
-          foregroundStyle={palette.blue}
+          foregroundStyle={palette.secondary}
           lineLimit={1}
           minScaleFactor={0.7}
         >
@@ -278,7 +237,7 @@ export function ProbeReading({
         </Text>
         <Spacer />
         <Text
-          font={fontSize ?? (compact ? 9 : 12)}
+          font={fontSize ?? (compact ? 9.5 : 12)}
           fontWeight="medium"
           monospacedDigit
           foregroundStyle={
@@ -301,12 +260,12 @@ export function StatusBadge({
   node,
   cached = false,
   compact = false,
-  pill = false,
+  labeled = false,
 }: {
   node: Node
   cached?: boolean
   compact?: boolean
-  pill?: boolean
+  labeled?: boolean
 }) {
   const s = state(node, cached)
   const color =
@@ -317,16 +276,19 @@ export function StatusBadge({
         : s === 'stale' || s === 'recent'
           ? palette.amber
           : palette.muted
-  const soft =
-    s === 'online'
-      ? palette.tealSoft
-      : s === 'offline'
-        ? palette.redSoft
-        : s === 'stale' || s === 'recent'
-          ? palette.amberSoft
-          : palette.wash
-  if (pill) {
-    return <StatusPill label={stateLabel[s]} fg={color} bg={soft} font={compact ? 8.5 : 10} />
+  if (labeled) {
+    return (
+      <HStack spacing={4}>
+        <Image
+          systemName="circle.fill"
+          font={compact ? 6 : 7}
+          foregroundStyle={color}
+        />
+        <Text font={compact ? 10 : 12} fontWeight="medium" foregroundStyle={color} lineLimit={1}>
+          {stateLabel[s]}
+        </Text>
+      </HStack>
+    )
   }
   return (
     <HStack spacing={0} frame={{ width: compact ? 8 : 10 }}>
@@ -357,10 +319,7 @@ export function Resource({
     <VStack
       alignment="leading"
       spacing={large ? 6 : 3}
-      padding={large ? 0 : { horizontal: 9, vertical: 7 }}
       frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-      background={large ? undefined : palette.wash}
-      clipShape={large ? undefined : { type: 'rect', cornerRadius: 10 }}
     >
       {large ? (
         <HStack alignment="firstTextBaseline" spacing={4}>
@@ -379,11 +338,11 @@ export function Resource({
         </HStack>
       ) : (
         <VStack alignment="leading" spacing={2}>
-          <Text font={9.5} foregroundStyle={palette.secondary}>
+          <Text font={10} foregroundStyle={palette.secondary}>
             {label}
           </Text>
           <Text
-            font={16}
+            font={17}
             fontWeight="bold"
             monospacedDigit
             foregroundStyle={loadTone(value, palette.ink)}
@@ -395,7 +354,7 @@ export function Resource({
         </VStack>
       )}
       {value === null ? (
-        <Text font={9} foregroundStyle={palette.muted}>
+        <Text font={9.5} foregroundStyle={palette.muted}>
           暂无读数
         </Text>
       ) : (
@@ -430,7 +389,7 @@ export function Resources({
 }) {
   const s = node.status
   return (
-    <HStack spacing={large ? 14 : 8}>
+    <HStack spacing={large ? 16 : 12}>
       <Resource label="CPU" value={s?.cpu ?? null} large={large} color={palette.blue} />
       <Resource label="内存" value={s?.memory ?? null} large={large} color={palette.teal} />
       <Resource label="磁盘" value={s?.disk ?? null} large={large} color={palette.blue} />
@@ -530,7 +489,7 @@ export function NodeCard({
           {node.name}
         </Text>
         <Spacer />
-        <StatusBadge node={node} cached={cached} compact={dense} pill={!dense} />
+        <StatusBadge node={node} cached={cached} compact={dense} labeled={!dense} />
       </HStack>
       {!dense ? (
         <Text
@@ -605,28 +564,23 @@ export function Reading({
   value,
   accent = false,
   tone,
-  card = false,
 }: {
   title: string
   value: string
   accent?: boolean
   tone?: AdaptiveColor
-  card?: boolean
 }) {
   return (
     <VStack
       alignment="leading"
-      spacing={4}
-      padding={card ? { horizontal: 11, vertical: 9 } : 0}
+      spacing={3}
       frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-      background={card ? palette.wash : undefined}
-      clipShape={card ? { type: 'rect', cornerRadius: 12 } : undefined}
     >
       <Text font={11} foregroundStyle={palette.secondary} lineLimit={1}>
         {title}
       </Text>
       <Text
-        font={22}
+        font={23}
         fontWeight="bold"
         monospacedDigit
         foregroundStyle={tone || (accent ? palette.teal : palette.ink)}

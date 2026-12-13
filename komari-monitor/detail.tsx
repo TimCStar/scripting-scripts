@@ -29,8 +29,8 @@ import {
 } from './model'
 import {
   palette,
+  HDivider,
   StatusBadge,
-  StatusPill,
   Reading,
   Resource,
   Trend,
@@ -182,24 +182,25 @@ export function Detail({ id, home }: { id: string; home?: () => JSX.Element }) {
                   foregroundStyle={palette.secondary}
                 >{`${n.region} / ${n.group}`}</Text>
                 <Spacer />
-                <StatusBadge node={n} cached={m.snapshot.cached} pill />
+                <StatusBadge node={n} cached={m.snapshot.cached} labeled />
               </HStack>
-              <StatusPill
-                label={m.liveNote}
-                fg={m.error ? palette.red : m.snapshot.cached ? palette.amber : palette.teal}
-                bg={m.error ? palette.redSoft : m.snapshot.cached ? palette.amberSoft : palette.tealSoft}
-                font={10}
-              />
+              <Text
+                font={11}
+                fontWeight="medium"
+                foregroundStyle={m.error ? palette.red : m.snapshot.cached ? palette.amber : palette.teal}
+              >
+                {m.liveNote}
+              </Text>
               <ProbeReading node={n} />
               <TrafficMeter node={n} />
-              <HStack spacing={8}>
+              <HDivider />
+              <HStack spacing={16}>
                 <Reading
                   title="CPU 使用率"
                   value={percent(s?.cpu ?? null)}
                   tone={palette.blue}
-                  card
                 />
-                <Reading title="持续运行" value={uptime(s?.uptime ?? null)} card />
+                <Reading title="持续运行" value={uptime(s?.uptime ?? null)} />
               </HStack>
               <UpdateNote
                 time={s?.time || m.snapshot.fetchedAt}
@@ -214,9 +215,9 @@ export function Detail({ id, home }: { id: string; home?: () => JSX.Element }) {
             ) : null}
           </Section>
           <Section header={<Text>网络流动</Text>}>
-            <HStack spacing={8}>
-              <Reading title="↓ 下载" value={speed(s?.down ?? null)} tone={palette.blue} card />
-              <Reading title="↑ 上传" value={speed(s?.up ?? null)} tone={palette.teal} card />
+            <HStack spacing={16}>
+              <Reading title="↓ 下载" value={speed(s?.down ?? null)} tone={palette.blue} />
+              <Reading title="↑ 上传" value={speed(s?.up ?? null)} tone={palette.teal} />
             </HStack>
             <Fact
               title="累计下载 / 上传"

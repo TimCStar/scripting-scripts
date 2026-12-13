@@ -19,8 +19,8 @@ function resolveColor(c, mode) {
 function css(p, mode, type, parentType) {
   const s = []
   const f = p.frame || {}
-  if (f.width) s.push(`width:${f.width}px;flex-shrink:0`)
-  if (f.height) s.push(`height:${f.height}px;flex-shrink:0`)
+  if (f.width !== undefined) s.push(`width:${f.width < 1 ? 1 : f.width}px;flex-shrink:0`)
+  if (f.height !== undefined) s.push(`height:${f.height < 1 ? 1 : f.height}px;flex-shrink:0`)
   if (f.maxWidth === 'infinity') {
     s.push(parentType === 'HStack' ? 'flex:1;min-width:0' : 'min-width:0;width:100%')
   }
@@ -192,6 +192,6 @@ h1{font-size:42px;margin:12px 0 8px;letter-spacing:-1px}
 .meter i{display:block;height:100%;border-radius:999px}
 `
 
-const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sub2API 用量看板 · 设计预览</title><style>${cssText}</style><main><div class="eyebrow">SUB2API × SCRIPTING · v1.3.0</div><h1>用量与配额，卡片一眼即明</h1><p class="subtitle">现代苹果原生卡片风 · 绿/橙/红语义进度条 · 6 种自适应尺寸布局 · 自动深浅色</p>${groups.join('')}</main></html>`
+const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sub2API 用量看板 · 设计预览</title><style>${cssText}</style><main><div class="eyebrow">SUB2API × SCRIPTING · v1.3.0</div><h1>大圆点阵，巨幕数字</h1><p class="subtitle">Apple 原生一体画布 · 饱满圆点矩阵 · 占满画面的大号数字 + 小巧基线百分号 · 极浅底色进度 · 无刻度线</p>${groups.join('')}</main></html>`
 fs.writeFileSync(path.join(root, 'assets/design-preview.html'), html)
 console.log('Generated assets/design-preview.html from actual TSX view trees.')

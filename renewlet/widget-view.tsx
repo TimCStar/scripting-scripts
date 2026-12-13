@@ -12,13 +12,12 @@ import {
 } from './model'
 import {
   palette,
+  HDivider,
   SubscriptionRow,
   WidgetIcon,
   SubscriptionPrice,
-  BadgePill,
   Note,
   tone,
-  toneSoft,
 } from './ui'
 import { RefreshRenewletIntent } from './app_intents'
 
@@ -26,20 +25,19 @@ export function widgetLimit(family: Family, height: number) {
   return family === 'systemSmall'
     ? 1
     : family === 'systemLarge'
-      ? Math.max(1, Math.min(4, Math.floor((height - 120) / 52)))
+      ? Math.max(1, Math.min(4, Math.floor((height - 116) / 52)))
       : 3
 }
 
 function RefreshButton() {
   return (
     <Button buttonStyle="plain" intent={RefreshRenewletIntent()}>
-      <VStack
-        frame={{ width: 20, height: 20, alignment: 'center' }}
-        background={palette.chip}
-        clipShape={{ type: 'rect', cornerRadius: 10 }}
-      >
-        <Image systemName="arrow.clockwise" font={9.5} foregroundStyle={palette.secondary} />
-      </VStack>
+      <Image
+        systemName="arrow.clockwise"
+        font={11}
+        foregroundStyle={palette.secondary}
+        frame={{ width: 20, height: 20 }}
+      />
     </Button>
   )
 }
@@ -65,9 +63,9 @@ export function WidgetView({
   const rows = all.slice(0, widgetLimit(family, height)),
     next = rows[0]
   const mediumRowHeight = Math.max(
-    26,
+    24,
     Math.floor(
-      (height - 64 - 4 * (rows.length - 1)) / Math.max(1, rows.length),
+      (height - 68 - 4 * (rows.length - 1)) / Math.max(1, rows.length),
     ),
   )
   const home = Script.createRunURLScheme(Script.name)
@@ -78,13 +76,13 @@ export function WidgetView({
   return (
     <VStack
       frame={{ width, height }}
-      widgetBackground={palette.gradient}
+      widgetBackground={palette.surface}
       widgetURL={small ? home : undefined}
     >
       <VStack
         alignment="leading"
-        spacing={small ? 6 : large ? 7 : 5}
-        padding={{ horizontal: small ? 11 : 12, vertical: large ? 11 : 9 }}
+        spacing={small ? 8 : large ? 9 : 4}
+        padding={{ horizontal: small ? 14 : 15, vertical: large ? 14 : small ? 12 : 10 }}
         frame={{
           maxWidth: 'infinity',
           maxHeight: 'infinity',
@@ -92,45 +90,37 @@ export function WidgetView({
         }}
       >
         {!small ? (
-          <HStack spacing={6}>
-            <Link url={home} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
-              <HStack spacing={5}>
-                <Image
-                  systemName="calendar.badge.clock"
-                  font={large ? 13 : 11}
-                  foregroundStyle={palette.accent}
-                />
-                <Text
-                  font={large ? 13.5 : 11.5}
-                  fontWeight="bold"
-                  foregroundStyle={palette.ink}
-                >
-                  即将到期
-                </Text>
-                <BadgePill
-                  label={`${config.days}天 · ${all.length}笔`}
-                  fg={palette.accent}
-                  bg={palette.accentSoft}
-                  font={9}
-                />
-                <Spacer />
-              </HStack>
-            </Link>
-            <RefreshButton />
-          </HStack>
+          <VStack alignment="leading" spacing={4} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+            <HStack spacing={6}>
+              <Link url={home} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+                <HStack spacing={6} alignment="firstTextBaseline">
+                  <Text
+                    font={large ? 14 : 12}
+                    fontWeight="bold"
+                    foregroundStyle={palette.accent}
+                  >
+                    即将到期
+                  </Text>
+                  <Text font={10.5} foregroundStyle={palette.secondary}>
+                    {config.days} 天内 · {all.length} 笔
+                  </Text>
+                  <Spacer />
+                </HStack>
+              </Link>
+              <RefreshButton />
+            </HStack>
+            {!large ? <HDivider /> : null}
+          </VStack>
         ) : null}
 
         {!next ? (
           <VStack
             spacing={6}
-            padding={12}
             frame={{
               maxWidth: 'infinity',
               maxHeight: 'infinity',
               alignment: 'center',
             }}
-            background={palette.card}
-            clipShape={{ type: 'rect', cornerRadius: 14 }}
           >
             <Spacer />
             <Image
@@ -139,13 +129,13 @@ export function WidgetView({
               foregroundStyle={snapshot.cached ? palette.amber : palette.accent}
             />
             <Text
-              font={small ? 13.5 : 15}
+              font={small ? 14 : 15}
               fontWeight="semibold"
               foregroundStyle={palette.ink}
             >
               {snapshot.cached ? '同步未完成' : '暂无即将到期订阅'}
             </Text>
-            <Text font={10} foregroundStyle={palette.secondary} lineLimit={2}>
+            <Text font={10.5} foregroundStyle={palette.secondary} lineLimit={2}>
               {snapshot.notice || `未来 ${config.days} 天内无到期项目`}
             </Text>
             <Spacer />
@@ -160,11 +150,11 @@ export function WidgetView({
               alignment: 'topLeading',
             }}
           >
-            <HStack spacing={7}>
-              <WidgetIcon s={next.subscription} size={32} />
+            <HStack spacing={8}>
+              <WidgetIcon s={next.subscription} size={30} />
               <VStack
                 alignment="leading"
-                spacing={2}
+                spacing={1.5}
                 frame={{ maxWidth: 'infinity', alignment: 'leading' }}
               >
                 <Text
@@ -182,59 +172,51 @@ export function WidgetView({
                 </Text>
               </VStack>
             </HStack>
-            <HStack
-              spacing={6}
-              padding={{ horizontal: 9, vertical: 6 }}
-              frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'leading' }}
-              background={palette.card}
-              clipShape={{ type: 'rect', cornerRadius: 12 }}
-            >
-              <VStack alignment="leading" spacing={1}>
-                <HStack alignment="firstTextBaseline" spacing={2}>
-                  <Text
-                    font={next.days === 0 ? 20 : 26}
-                    fontWeight="bold"
-                    foregroundStyle={tone(next)}
-                    monospacedDigit
-                  >
-                    {next.days === 0 ? '今天' : String(next.days)}
-                  </Text>
-                  {next.days > 0 ? (
-                    <Text font={10} fontWeight="medium" foregroundStyle={palette.secondary}>
-                      天
-                    </Text>
-                  ) : null}
-                </HStack>
-                <Text font={8.5} foregroundStyle={palette.muted} lineLimit={1}>
-                  {next.subscription.paymentMethod
-                    ? displayPaymentMethod(config, next.subscription.paymentMethod)
-                    : dueTypes[next.type]}
-                </Text>
-              </VStack>
-              <Spacer />
-              <VStack alignment="trailing" spacing={3}>
-                <BadgePill
-                  label={dueTypes[next.type]}
-                  fg={tone(next)}
-                  bg={toneSoft(next)}
-                  font={8.5}
-                />
+
+            <Spacer />
+
+            <HStack alignment="firstTextBaseline" spacing={4}>
+              <HStack alignment="firstTextBaseline" spacing={2}>
                 <Text
-                  font={11.5}
+                  font={next.days === 0 ? 28 : 36}
+                  fontWeight="bold"
+                  foregroundStyle={tone(next)}
+                  monospacedDigit
+                >
+                  {next.days === 0 ? '今天' : String(next.days)}
+                </Text>
+                {next.days > 0 ? (
+                  <Text font={11} fontWeight="medium" foregroundStyle={palette.secondary}>
+                    天
+                  </Text>
+                ) : null}
+              </HStack>
+              <Spacer />
+              <VStack alignment="trailing" spacing={2}>
+                <Text
+                  font={12.5}
                   fontWeight="semibold"
                   foregroundStyle={palette.ink}
                   monospacedDigit
                 >
                   {next.date.slice(5).replace('-', '/')}
                 </Text>
+                <Text font={9.5} foregroundStyle={palette.secondary} lineLimit={1}>
+                  {next.subscription.paymentMethod
+                    ? `${dueTypes[next.type]} · ${displayPaymentMethod(config, next.subscription.paymentMethod)}`
+                    : dueTypes[next.type]}
+                </Text>
               </VStack>
             </HStack>
-            <SubscriptionPrice s={next.subscription} font={12.5} compact inline />
+
+            <HDivider />
+
+            <SubscriptionPrice s={next.subscription} font={13} compact inline />
           </VStack>
         ) : (
           <VStack
             alignment="leading"
-            spacing={large ? 6 : 4}
+            spacing={large ? 9 : 4}
             frame={{
               maxWidth: 'infinity',
               maxHeight: 'infinity',
@@ -242,72 +224,71 @@ export function WidgetView({
             }}
           >
             {large ? (
-              <HStack
-                spacing={8}
-                padding={{ horizontal: 11, vertical: 8 }}
-                frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-                background={palette.accentSoft}
-                clipShape={{ type: 'rect', cornerRadius: 13 }}
-              >
-                <VStack alignment="leading" spacing={2} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
-                  <Text font={9.5} fontWeight="semibold" foregroundStyle={palette.accent}>
-                    未来 7 天 · 标价合计（分摊前）
-                  </Text>
-                  <Text
-                    font={14.5}
-                    fontWeight="bold"
-                    foregroundStyle={palette.ink}
-                    lineLimit={1}
-                    minScaleFactor={0.65}
-                    monospacedDigit
-                  >
-                    {totals(upcoming(snapshot.subscriptions, date, 7)).join(
-                      ' · ',
-                    ) || '暂无'}
-                  </Text>
-                </VStack>
-                {overdue ? (
-                  <Link url={home}>
-                    <BadgePill
-                      label={`${overdue} 笔逾期`}
-                      fg={palette.red}
-                      bg={palette.redSoft}
-                      font={9.5}
-                    />
-                  </Link>
-                ) : null}
-              </HStack>
+              <VStack alignment="leading" spacing={9} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+                <HStack alignment="firstTextBaseline" spacing={8}>
+                  <VStack alignment="leading" spacing={2} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+                    <Text font={10} foregroundStyle={palette.secondary}>
+                      未来 7 天 · 标价合计（分摊前）
+                    </Text>
+                    <Text
+                      font={16}
+                      fontWeight="bold"
+                      foregroundStyle={palette.ink}
+                      lineLimit={1}
+                      minScaleFactor={0.65}
+                      monospacedDigit
+                    >
+                      {totals(upcoming(snapshot.subscriptions, date, 7)).join(
+                        ' · ',
+                      ) || '暂无'}
+                    </Text>
+                  </VStack>
+                  {overdue ? (
+                    <Link url={home}>
+                      <Text font={10.5} fontWeight="semibold" foregroundStyle={palette.red}>
+                        {overdue} 笔逾期
+                      </Text>
+                    </Link>
+                  ) : null}
+                </HStack>
+                <HDivider />
+              </VStack>
             ) : null}
-            {rows.map((d) => (
-              <Link
+
+            {rows.map((d, index) => (
+              <VStack
                 key={d.subscription.id}
-                url={Script.createRunURLScheme(Script.name, {
-                  subscription: d.subscription.id,
-                })}
+                alignment="leading"
+                spacing={large ? 9 : 4}
                 frame={{ maxWidth: 'infinity', alignment: 'leading' }}
               >
-                <VStack
-                  alignment="leading"
-                  padding={{ horizontal: large ? 10 : 8, vertical: large ? 6 : 3 }}
-                  frame={{
-                    maxWidth: 'infinity',
-                    minHeight: large ? 46 : mediumRowHeight,
-                    maxHeight: large ? 50 : mediumRowHeight,
-                    alignment: 'leading',
-                  }}
-                  background={palette.card}
-                  clipShape={{ type: 'rect', cornerRadius: large ? 12 : 10 }}
+                {index > 0 ? <HDivider /> : null}
+                <Link
+                  url={Script.createRunURLScheme(Script.name, {
+                    subscription: d.subscription.id,
+                  })}
+                  frame={{ maxWidth: 'infinity', alignment: 'leading' }}
                 >
-                  <SubscriptionRow
-                    s={d.subscription}
-                    date={date}
-                    dense
-                    widget
-                    metadata={large}
-                    iconSize={large ? 30 : Math.min(24, mediumRowHeight - 6)}
-                  />
-                </VStack>
-              </Link>
+                  <VStack
+                    alignment="leading"
+                    frame={{
+                      maxWidth: 'infinity',
+                      minHeight: large ? 42 : mediumRowHeight,
+                      maxHeight: large ? 46 : mediumRowHeight,
+                      alignment: 'leading',
+                    }}
+                  >
+                    <SubscriptionRow
+                      s={d.subscription}
+                      date={date}
+                      dense
+                      widget
+                      metadata={large}
+                      iconSize={large ? 30 : Math.min(24, mediumRowHeight)}
+                    />
+                  </VStack>
+                </Link>
+              </VStack>
             ))}
             {large ? <Spacer /> : null}
           </VStack>

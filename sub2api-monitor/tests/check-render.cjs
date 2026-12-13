@@ -67,7 +67,7 @@ function render(family, count, decoder = 'embedded', invalid = false, fixture = 
   assert.equal(events.filter((e) => e === 'decode').length, 6)
   assert.equal(result.view.type, 'VStack')
   assert.deepEqual(JSON.parse(JSON.stringify(result.view.props.frame)), bridge.Widget.displaySize)
-  assert.ok(result.view.props.widgetBackground?.light?.gradient && result.view.props.widgetBackground?.dark?.gradient, 'Adaptive light/dark gradient background')
+  assert.deepEqual(JSON.parse(JSON.stringify(result.view.props.widgetBackground)), { light: '#FFFFFF', dark: '#1C1C1E' }, 'Unified seamless Apple native widget surface')
   assert.equal(result.view.props.padding, undefined, 'No inset on background root')
   assert.ok(result.policy.date instanceof Date)
 
@@ -80,7 +80,7 @@ function render(family, count, decoder = 'embedded', invalid = false, fixture = 
   }
   walk(result.view)
 
-  const meters = nodes.filter((n) => n.type === 'ProgressView')
+  const pixelCells = nodes.filter((n) => n.type === 'VStack' && typeof n.props?.frame?.width === 'number' && n.props.frame.width === n.props.frame.height && n.props.frame.width >= 2.5 && n.props?.clipShape?.cornerRadius >= n.props.frame.width / 2)
   const clocks = nodes.filter((n) => n.type === 'HStack' && n.children.some((c) => c.type === 'Image' && c.props.systemName === 'clock'))
   const timeRows = clocks.map((n) => n.children[1])
   assert.equal(timeRows.length, invalid ? 0 : fixture === 'single7d' ? count : fixture === 'default' ? [0, 1, 3, 3, 5][count] : count * 2)
@@ -89,14 +89,18 @@ function render(family, count, decoder = 'embedded', invalid = false, fixture = 
     assert.match(clock.children[1].children.join(''), /^(?:—|<1m|\d+m|\d+h\d+m|\d+d\d+h)$/)
   }
   if (fixture === 'bothUnknown') {
-    assert.equal(meters.length, 0)
+    const unknownAllowed = new Set(['#F1F2F6', '#A1A1AA'])
+    assert.ok(pixelCells.length > 0 && pixelCells.every((cell) => unknownAllowed.has(cell.props.background?.light)), 'Unknown percent renders muted circular dots and muted -- glyph without faking 0%')
+    assert.ok(pixelCells.some((cell) => cell.props.background?.light === '#A1A1AA'), 'Unknown dot matrix displays muted -- glyph')
   }
   if (fixture === 'bothStale') {
-    assert.equal(meters.length, count * 2)
+    assert.ok(pixelCells.length >= count * 85, 'Dual windows render tactile circular dot matrices')
     assert.ok(!nodes.some((n) => n.type === 'Text' && n.children.some((c) => typeof c === 'string' && c.includes('旧快照'))))
-    // Verify semantic color ramp: 37% -> green, 88% -> red
-    assert.ok(meters.some((m) => m.props.tint?.light === '#10B981'), 'Low usage uses green semantic tint')
-    assert.ok(meters.some((m) => m.props.tint?.light === '#E53935' || m.props.tint?.light === '#DC2626'), 'High usage >=85% uses red semantic tint')
+    const digitColors = new Set(['#16181D', '#D97706', '#DC2626'])
+    const fillColors = new Set(['#D4EDE2', '#F6E6C9', '#F8D7D7'])
+    assert.ok(pixelCells.some((c) => digitColors.has(c.props.background?.light)), 'Hero percentage digits illuminate directly on circular dots')
+    assert.ok(pixelCells.some((c) => fillColors.has(c.props.background?.light)), 'Subtle whisper progress tint sits softly underneath digits')
+    assert.ok(pixelCells.some((c) => c.props.background?.light === '#ECEEF2'), 'Unfilled dots rest quietly in soft neutral mist')
   }
   const resetLinks = nodes.filter((n) => n.type === 'Link')
   const roomy = (family === 'systemMedium' && count === 1) || (family === 'systemLarge' && count <= 2)
@@ -111,9 +115,8 @@ function render(family, count, decoder = 'embedded', invalid = false, fixture = 
     assert.equal(refresh[0].props.intent.params.family, family)
   }
 
-  // Verify elevated Apple rounded cards exist in populated views.
-  const cards = nodes.filter((n) => n.props?.clipShape?.cornerRadius >= 12 && n.props?.background?.light === '#FFFFFF')
-  assert.ok(cards.length >= 1, 'Modern Apple card containers must be rendered')
+  // Verify no nested contrasting box-in-box cards inside the widget.
+  assert.ok(!nodes.some((n) => n !== result.view && n.props?.clipShape?.cornerRadius >= 10 && n.props?.background?.light === '#FFFFFF'), 'Widget uses one seamless surface without box-in-box fragmentation')
 
   // Verify SwiftUI frame safety: never mix width+maxWidth or height+maxHeight; no object children inside Text.
   for (const n of nodes) {

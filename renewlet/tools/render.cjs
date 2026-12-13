@@ -18,8 +18,8 @@ function color(c, mode) {
 function css(p, mode, parent) {
   let s = []
   const f = p.frame || {}
-  if (f.width) s.push(`width:${f.width}px`)
-  if (f.height) s.push(`height:${f.height}px`)
+  if (f.width !== undefined) s.push(`width:${f.width < 1 ? 1 : f.width}px;flex-shrink:0`)
+  if (f.height !== undefined) s.push(`height:${f.height < 1 ? 1 : f.height}px;flex-shrink:0`)
   if (f.minHeight) s.push(`min-height:${f.minHeight}px`)
   if (typeof f.maxHeight === 'number') s.push(`max-height:${f.maxHeight}px`)
   if (f.minWidth) s.push(`min-width:${f.minWidth}px`)
