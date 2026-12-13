@@ -9,7 +9,7 @@ import { palette, buildDigitMask, pixelCellColor } from './theme'
 
 const WIDGET_DEADLINE_MS = 9000
 
-type GridSpec = { cols: number; rows: number; dotSize: number; gap: number; fontScale: 'sm' | 'md' | 'lg' | 'xl' }
+type GridSpec = { cols: number; rows: number; dotSize: number; gapX: number; gapY: number; fontScale: 'sm' | 'md' | 'lg' | 'xl' }
 type MeterType = {
   label: number
   detail: number
@@ -19,6 +19,31 @@ type MeterType = {
   grid: GridSpec
   inlineDollars?: boolean
   hideDollars?: boolean
+}
+
+/**
+ * Dynamically solves circular dot size, column count, and horizontal spacing from the
+ * real iOS Widget.displaySize so the dot matrix fills 100% edge-to-edge on every iPhone
+ * (SE / Mini / Standard / Pro Max) without ever overflowing or leaving side margins.
+ */
+export function solveDotGrid(
+  availW: number,
+  availH: number,
+  rows: number,
+  minCols: number,
+  fontScale: 'sm' | 'md' | 'lg' | 'xl',
+  gapRatio = 0.36,
+): GridSpec {
+  const safeW = Math.max(80, availW - 2)
+  const safeH = Math.max(22, availH)
+  const maxDotFromH = safeH / (rows + (rows - 1) * gapRatio)
+  const maxDotFromW = safeW / (minCols + (minCols - 1) * gapRatio)
+  const dotSize = Math.max(2.6, Math.floor(Math.min(maxDotFromH, maxDotFromW) * 10) / 10)
+  const gapY = Math.max(1.2, Math.floor(dotSize * gapRatio * 10) / 10)
+  const cols = Math.max(minCols, Math.floor((safeW + gapY) / (dotSize + gapY)))
+  const rawGapX = cols > 1 ? (safeW - cols * dotSize) / (cols - 1) : gapY
+  const gapX = Math.max(1.2, Math.floor(rawGapX * 10) / 10)
+  return { cols, rows, dotSize, gapX, gapY, fontScale }
 }
 
 function HDivider() {
@@ -70,9 +95,9 @@ export function PixelMatrix({
   const mask = showDigits ? buildDigitMask(percent, spec.cols, spec.rows, spec.fontScale) : null
   const radius = spec.dotSize / 2
   return (
-    <VStack spacing={spec.gap} frame={{ maxWidth: 'infinity', alignment: 'center' }}>
+    <VStack spacing={spec.gapY} frame={{ maxWidth: 'infinity', alignment: 'center' }}>
       {rowIndices.map((r) => (
-        <HStack key={String(r)} spacing={spec.gap} frame={{ maxWidth: 'infinity', alignment: 'center' }}>
+        <HStack key={String(r)} spacing={spec.gapX} frame={{ maxWidth: 'infinity', alignment: 'center' }}>
           {colIndices.map((c) => (
             <VStack
               key={String(c)}
@@ -136,19 +161,44 @@ function WindowReading({ window: w, config: c, type: t, account, now }: {
   )
 }
 
-function SingleWindow({ window, config, mode, account, now }: { window: Window; config: Config; mode: Layout; account: AccountView; now: number }) {
+function SingleWindow({ window, config, mode, account, now, area }: {
+  window: Window
+  config: Config
+  mode: Layout
+  account: AccountView
+  now: number
+  area: { width: number; height: number }
+}) {
   const type: MeterType =
     mode === 'largeOne'
-      ? { label: 13.5, detail: 12, clock: 10.5, gap: 10, note: 11, inlineDollars: true, grid: { cols: 21, rows: 11, dotSize: 9.8, gap: 4.4, fontScale: 'xl' } }
+      ? {
+          label: 13.5, detail: 12, clock: 10.5, gap: 6, note: 11, inlineDollars: true,
+          grid: solveDotGrid(area.width, area.height - 24, 11, 19, 'xl'),
+        }
       : mode === 'largeTwo'
-        ? { label: 12, detail: 10.5, clock: 9.5, gap: 5.5, note: 9.5, inlineDollars: true, grid: { cols: 23, rows: 7, dotSize: 7.6, gap: 3.6, fontScale: 'lg' } }
+        ? {
+            label: 11.5, detail: 10, clock: 9, gap: 4, note: 9.5, inlineDollars: true,
+            grid: solveDotGrid(area.width, area.height - 20, 7, 17, 'lg'),
+          }
         : mode === 'largeRows'
-          ? { label: 10.5, detail: 9, clock: 8, gap: 3, note: 8.5, inlineDollars: true, grid: { cols: 29, rows: 5, dotSize: 5.2, gap: 3.0, fontScale: 'sm' } }
+          ? {
+              label: 10, detail: 8.5, clock: 7.5, gap: 2.5, note: 8.5, inlineDollars: true,
+              grid: solveDotGrid(area.width, area.height - 13, 5, 17, 'sm'),
+            }
           : mode === 'mediumOne'
-            ? { label: 12, detail: 10.5, clock: 9.5, gap: 5, note: 9.5, inlineDollars: true, grid: { cols: 23, rows: 7, dotSize: 8.2, gap: 3.8, fontScale: 'lg' } }
+            ? {
+                label: 11.5, detail: 10, clock: 9, gap: 4, note: 9.5, inlineDollars: true,
+                grid: solveDotGrid(area.width, area.height - 20, 7, 17, 'lg'),
+              }
             : mode === 'mediumTwo'
-              ? { label: 10.5, detail: 9, clock: 8, gap: 3.5, note: 8.5, grid: { cols: 15, rows: 7, dotSize: 6.4, gap: 3.0, fontScale: 'md' } }
-              : { label: 10.5, detail: 9, clock: 8, gap: 4.5, note: 8.5, inlineDollars: true, grid: { cols: 15, rows: 9, dotSize: 5.6, gap: 2.8, fontScale: 'md' } }
+              ? {
+                  label: 10, detail: 8.5, clock: 7.5, gap: 3, note: 8.5, inlineDollars: true,
+                  grid: solveDotGrid(area.width, area.height - 18, 7, 15, 'md'),
+                }
+              : {
+                  label: 10, detail: 8.5, clock: 7.5, gap: 3.5, note: 8.5, inlineDollars: true,
+                  grid: solveDotGrid(area.width, area.height - 18, 9, 15, 'md'),
+                }
   return (
     <VStack alignment="leading" spacing={0} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
       <WindowReading account={account} window={window} config={config} type={type} now={now} />
@@ -156,25 +206,49 @@ function SingleWindow({ window, config, mode, account, now }: { window: Window; 
   )
 }
 
-function DualWindows({ windows, config, mode, account, now }: { windows: Window[]; config: Config; mode: Layout; account: AccountView; now: number }) {
+function DualWindows({ windows, config, mode, account, now, area }: {
+  windows: Window[]
+  config: Config
+  mode: Layout
+  account: AccountView
+  now: number
+  area: { width: number; height: number }
+}) {
   const compact = mode === 'small' || mode === 'mediumTwo'
   const dense = mode === 'largeRows'
+  const sideGap = dense ? 10 : 12
+  const halfW = (area.width - sideGap) / 2
   const type: MeterType =
     mode === 'largeOne'
-      ? { label: 12.5, detail: 11.5, clock: 10, gap: 6, note: 10, inlineDollars: true, grid: { cols: 23, rows: 7, dotSize: 8.2, gap: 3.8, fontScale: 'lg' } }
+      ? {
+          label: 12.5, detail: 11, clock: 9.5, gap: 5, note: 10, inlineDollars: true,
+          grid: solveDotGrid(area.width, (area.height - 22) / 2 - 22, 7, 17, 'lg'),
+        }
       : compact
-        ? { label: 9.5, detail: 8.5, clock: 7.5, gap: 2, note: 8, hideDollars: true, grid: { cols: mode === 'small' ? 17 : 19, rows: 5, dotSize: mode === 'small' ? 4.8 : 4.5, gap: mode === 'small' ? 2.2 : 2.1, fontScale: 'sm' } }
+        ? {
+            label: 9.5, detail: 8, clock: 7, gap: 2, note: 8, hideDollars: true,
+            grid: solveDotGrid(area.width, (area.height - 4) / 2 - 12, 5, 15, 'sm', 0.34),
+          }
         : dense
-          ? { label: 10, detail: 8.5, clock: 7.5, gap: 2.5, note: 8, inlineDollars: true, grid: { cols: 17, rows: 5, dotSize: 4.8, gap: 2.3, fontScale: 'sm' } }
+          ? {
+              label: 9.5, detail: 8, clock: 7.5, gap: 2, note: 8, inlineDollars: true,
+              grid: solveDotGrid(halfW, area.height - 13, 5, 15, 'sm', 0.34),
+            }
           : mode === 'mediumOne'
-            ? { label: 11, detail: 9.5, clock: 8.5, gap: 4, note: 9, inlineDollars: true, grid: { cols: 15, rows: 7, dotSize: 6.4, gap: 3.0, fontScale: 'md' } }
-            : { label: 11, detail: 9.5, clock: 8.5, gap: 4, note: 9, inlineDollars: true, grid: { cols: 15, rows: 7, dotSize: 6.2, gap: 2.9, fontScale: 'md' } }
+            ? {
+                label: 10.5, detail: 9, clock: 8, gap: 3.5, note: 9, inlineDollars: true,
+                grid: solveDotGrid(halfW, area.height - 18, 7, 15, 'md'),
+              }
+            : {
+                label: 10.5, detail: 9, clock: 8, gap: 3.5, note: 9, inlineDollars: true,
+                grid: solveDotGrid(halfW, area.height - 18, 7, 15, 'md'),
+              }
 
   if (mode === 'largeOne') {
     return (
-      <VStack spacing={12} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+      <VStack spacing={10} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
         {windows.map((w, i) => (
-          <VStack key={String(i)} alignment="leading" spacing={12} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+          <VStack key={String(i)} alignment="leading" spacing={10} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
             {i > 0 ? <HDivider /> : null}
             <WindowReading account={account} window={w} config={config} type={type} now={now} />
           </VStack>
@@ -194,7 +268,7 @@ function DualWindows({ windows, config, mode, account, now }: { windows: Window[
   }
 
   return (
-    <HStack alignment="top" spacing={dense ? 10 : 12} frame={{ maxWidth: 'infinity' }}>
+    <HStack alignment="top" spacing={sideGap} frame={{ maxWidth: 'infinity' }}>
       {windows.map((w, i) => (
         <WindowReading account={account} key={String(i)} window={w} config={config} type={type} now={now} />
       ))}
@@ -202,12 +276,13 @@ function DualWindows({ windows, config, mode, account, now }: { windows: Window[
   )
 }
 
-function AccountSection({ account: a, config: c, mode, images, now, trailingInset = 0 }: {
+function AccountSection({ account: a, config: c, mode, images, now, area, trailingInset = 0 }: {
   account: AccountView
   config: Config
   mode: Layout
   images: ProviderImages
   now: number
+  area: { width: number; height: number }
   trailingInset?: number
 }) {
   const windows = visibleWindows(a, c)
@@ -221,6 +296,12 @@ function AccountSection({ account: a, config: c, mode, images, now, trailingInse
   const credits = a.resetCredits
   const showReset = roomy && a.provider === 'openai' && !!credits
 
+  // Reserve real iOS PingFang SC chrome height inside this section so meters fill the exact remaining box.
+  const headerH = big ? (credits && credits.available !== null ? 40 : 27) : dense ? 16 : mode === 'largeTwo' ? 21 : mode === 'mediumOne' ? 21 : 18
+  const footerH = big ? 26 : mode === 'largeTwo' ? 16 : mode === 'mediumTwo' ? 13 : 0
+  const gapsH = big ? 20 : dense ? 3 : mode === 'largeTwo' ? 8 : mode === 'mediumTwo' ? 7 : 5
+  const meterArea = { width: area.width, height: Math.max(30, area.height - headerH - footerH - gapsH) }
+
   const resetLink = showReset ? (
     <Link url={Script.createRunSingleURLScheme(Script.name, { action: 'reset', accountID: String(a.id) })}>
       <Text font={big ? 12.5 : 11} fontWeight="medium" foregroundStyle={palette.accent}>
@@ -230,9 +311,9 @@ function AccountSection({ account: a, config: c, mode, images, now, trailingInse
   ) : null
 
   const meters = solo ? (
-    <SingleWindow account={a} window={windows[0]} config={c} mode={mode} now={now} />
+    <SingleWindow account={a} window={windows[0]} config={c} mode={mode} now={now} area={meterArea} />
   ) : windows.length ? (
-    <DualWindows account={a} windows={windows} config={c} mode={mode} now={now} />
+    <DualWindows account={a} windows={windows} config={c} mode={mode} now={now} area={meterArea} />
   ) : (
     <Text font={big ? 14 : 11} foregroundStyle={palette.muted} lineLimit={2}>
       {a.error ? '暂时无法读取额度' : '暂无额度快照'}
@@ -242,15 +323,15 @@ function AccountSection({ account: a, config: c, mode, images, now, trailingInse
   return (
     <VStack
       alignment="leading"
-      spacing={big ? 12 : dense ? 3.5 : mode === 'largeTwo' ? 6 : 5}
+      spacing={big ? 7 : dense ? 2.5 : mode === 'largeTwo' ? 4 : 3.5}
       frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}
     >
       <HStack spacing={big ? 9 : dense ? 6 : 7} padding={{ trailing: trailingInset }}>
-        <ProviderIcon images={images} provider={a.provider} size={big ? 26 : dense ? 15 : mode === 'largeTwo' ? 20 : mode === 'mediumOne' ? 20 : 17} />
+        <ProviderIcon images={images} provider={a.provider} size={big ? 25 : dense ? 15 : mode === 'largeTwo' ? 19 : mode === 'mediumOne' ? 19 : 16} />
         <VStack alignment="leading" spacing={1} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
           <HStack spacing={5}>
             <Text
-              font={big ? 18 : dense ? 12.5 : mode === 'largeTwo' ? 15 : mode === 'mediumOne' ? 15 : 13}
+              font={big ? 17.5 : dense ? 12 : mode === 'largeTwo' ? 14.5 : mode === 'mediumOne' ? 14.5 : 12.5}
               fontWeight="semibold"
               foregroundStyle={palette.ink}
               lineLimit={1}
@@ -280,9 +361,11 @@ function AccountSection({ account: a, config: c, mode, images, now, trailingInse
 
       {big ? <HDivider /> : null}
 
-      <VStack alignment="leading" frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'center' }}>
+      <VStack alignment="leading" frame={{ maxWidth: 'infinity', alignment: 'topLeading' }}>
         {meters}
       </VStack>
+
+      <Spacer />
 
       {mode === 'mediumTwo' ? (
         <Text font={9} foregroundStyle={palette.secondary} monospacedDigit lineLimit={1} minScaleFactor={0.7}>
@@ -301,7 +384,7 @@ function AccountSection({ account: a, config: c, mode, images, now, trailingInse
           ) : null}
         </HStack>
       ) : big ? (
-        <VStack alignment="leading" spacing={9} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+        <VStack alignment="leading" spacing={7} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
           <HDivider />
           <HStack spacing={8}>
             <Text font={12} fontWeight="medium" foregroundStyle={palette.ink} monospacedDigit lineLimit={1} minScaleFactor={0.75}>
@@ -341,6 +424,19 @@ export function WidgetView({
   const layout = widgetLayout(family, accounts.length)
   const showTopBar = (layout === 'largeTwo' || layout === 'largeRows') && accounts.length > 0
   const isWarning = !!notice && !config.demo
+  const padX = small ? 12 : large ? 15 : 14
+  const padY = large ? 12 : 10
+  const rootGap = large ? 6 : 4
+  const innerW = Math.max(110, displaySize.width - padX * 2)
+  const innerH = Math.max(110, displaySize.height - padY * 2)
+  const topBarH = showTopBar ? 26 : 0
+  const globalFooterH = accounts.length > 0 ? 15 : 0
+  const stackGaps = (showTopBar ? rootGap : 0) + (accounts.length > 0 ? rootGap : 0)
+  const bodyH = Math.max(80, innerH - topBarH - globalFooterH - stackGaps)
+  const mediumHalfW = Math.max(96, (innerW - 23) / 2)
+  const largeRowGap = layout === 'largeRows' ? 4 : 7
+  const multiRowH = accounts.length > 0 ? (bodyH - (accounts.length - 1) * (largeRowGap * 2 + 1)) / accounts.length : bodyH
+
   const refreshControl = accounts.length ? (
     <RefreshButton
       accountIDs={config.accountIDs}
@@ -354,17 +450,17 @@ export function WidgetView({
   return (
     <VStack spacing={0} frame={displaySize} widgetBackground={palette.surface}>
       <VStack
-        padding={{ horizontal: small ? 12 : large ? 15 : 14, vertical: large ? 13 : 10 }}
+        padding={{ horizontal: padX, vertical: padY }}
         frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}
       >
         <VStack
           overlay={!showTopBar && refreshControl ? { alignment: 'topTrailing', content: refreshControl } : undefined}
           alignment="leading"
-          spacing={large ? 8 : 4}
+          spacing={rootGap}
           frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}
         >
           {showTopBar ? (
-            <VStack alignment="leading" spacing={6} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+            <VStack alignment="leading" spacing={5} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
               <HStack spacing={6}>
                 <Text font={11.5} fontWeight="semibold" foregroundStyle={palette.secondary} lineLimit={1}>
                   Sub2API
@@ -395,28 +491,28 @@ export function WidgetView({
               </Text>
             </VStack>
           ) : layout === 'mediumOne' ? (
-            <AccountSection images={images} account={accounts[0]} config={config} mode="mediumOne" now={now} trailingInset={24} />
+            <AccountSection images={images} account={accounts[0]} config={config} mode="mediumOne" now={now} area={{ width: innerW, height: bodyH }} trailingInset={24} />
           ) : layout === 'small' ? (
-            <AccountSection images={images} account={accounts[0]} config={config} mode="small" now={now} trailingInset={20} />
+            <AccountSection images={images} account={accounts[0]} config={config} mode="small" now={now} area={{ width: innerW, height: bodyH }} trailingInset={20} />
           ) : layout === 'mediumTwo' ? (
             <HStack alignment="top" spacing={11} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
-              <AccountSection images={images} account={accounts[0]} config={config} mode="mediumTwo" now={now} />
+              <AccountSection images={images} account={accounts[0]} config={config} mode="mediumTwo" now={now} area={{ width: mediumHalfW, height: bodyH }} />
               <VDivider />
-              <AccountSection images={images} account={accounts[1]} config={config} mode="mediumTwo" now={now} trailingInset={20} />
+              <AccountSection images={images} account={accounts[1]} config={config} mode="mediumTwo" now={now} area={{ width: mediumHalfW, height: bodyH }} trailingInset={20} />
             </HStack>
           ) : layout === 'largeOne' ? (
-            <AccountSection images={images} account={accounts[0]} config={config} mode="largeOne" now={now} trailingInset={24} />
+            <AccountSection images={images} account={accounts[0]} config={config} mode="largeOne" now={now} area={{ width: innerW, height: bodyH }} trailingInset={24} />
           ) : (
-            <VStack spacing={layout === 'largeRows' ? 6 : 10} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
+            <VStack spacing={largeRowGap} frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
               {accounts.map((a, index) => (
                 <VStack
                   key={String(a.id)}
                   alignment="leading"
-                  spacing={layout === 'largeRows' ? 6 : 10}
+                  spacing={largeRowGap}
                   frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'topLeading' }}
                 >
                   {index > 0 ? <HDivider /> : null}
-                  <AccountSection images={images} account={a} config={config} mode={layout} now={now} />
+                  <AccountSection images={images} account={a} config={config} mode={layout} now={now} area={{ width: innerW, height: multiRowH }} />
                 </VStack>
               ))}
             </VStack>

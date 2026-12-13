@@ -2,7 +2,7 @@
 // generated view tree, Apple card structure, semantic tones, and intrinsic fit bounds.
 const ts = require('typescript'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), assert = require('node:assert/strict')
 
-function render(family, count, decoder = 'embedded', invalid = false, fixture = 'default') {
+function render(family, count, decoder = 'embedded', invalid = false, fixture = 'default', customSize = null) {
   const events = [], modules = {}, result = {}
   const jsx = (type, props, ...children) =>
     typeof type === 'function'
@@ -14,7 +14,7 @@ function render(family, count, decoder = 'embedded', invalid = false, fixture = 
     Script: { directory: '/missing-import-assets', name: 'Sub2API', createRunSingleURLScheme: () => 'scripting://review' },
     Widget: {
       family,
-      displaySize: { width: family === 'systemSmall' ? 155 : 329, height: family === 'systemLarge' ? 345 : 155 },
+      displaySize: customSize || { width: family === 'systemSmall' ? 155 : 329, height: family === 'systemLarge' ? 345 : 155 },
       parameter: invalid ? '999' : Array.from({ length: count }, (_, i) => String(101 + i)).join(','),
       present(view, policy) { events.push('present'); result.view = view; result.policy = policy },
     },
@@ -81,6 +81,15 @@ function render(family, count, decoder = 'embedded', invalid = false, fixture = 
   walk(result.view)
 
   const pixelCells = nodes.filter((n) => n.type === 'VStack' && typeof n.props?.frame?.width === 'number' && n.props.frame.width === n.props.frame.height && n.props.frame.width >= 2.5 && n.props?.clipShape?.cornerRadius >= n.props.frame.width / 2)
+  const dotRows = nodes.filter((n) => n.type === 'HStack' && n.children.length >= 13 && n.children.every((c) => c.type === 'VStack' && typeof c.props?.frame?.width === 'number' && c.props.frame.width === c.props.frame.height))
+  const padX = family === 'systemSmall' ? 12 : family === 'systemLarge' ? 15 : 14
+  const maxInnerW = bridge.Widget.displaySize.width - padX * 2
+  for (const row of dotRows) {
+    const dotW = row.children[0].props.frame.width
+    const gap = row.props.spacing || 0
+    const rowW = row.children.length * dotW + (row.children.length - 1) * gap
+    assert.ok(rowW <= maxInnerW + 0.05, `Dot row width ${rowW} must never overflow widget inner width ${maxInnerW}`)
+  }
   const clocks = nodes.filter((n) => n.type === 'HStack' && n.children.some((c) => c.type === 'Image' && c.props.systemName === 'clock'))
   const timeRows = clocks.map((n) => n.children[1])
   assert.equal(timeRows.length, invalid ? 0 : fixture === 'single7d' ? count : fixture === 'default' ? [0, 1, 3, 3, 5][count] : count * 2)
@@ -151,4 +160,11 @@ for (const [family, max] of [['systemSmall', 1], ['systemMedium', 2], ['systemLa
 for (const [family, max] of [['systemSmall', 1], ['systemMedium', 2], ['systemLarge', 4]]) {
   for (let n = 1; n <= max; n++) render(family, n, 'embedded', false, 'bothUnknown')
 }
-console.log('31 mocked view-tree checks passed.')
+// Verify real iPhone SE (narrow) and iPhone 16 Pro Max (wide) adaptive dot-matrix fit bounds.
+render('systemSmall', 1, 'embedded', false, 'default', { width: 141, height: 141 })
+render('systemMedium', 1, 'embedded', false, 'default', { width: 291, height: 141 })
+render('systemMedium', 2, 'embedded', false, 'default', { width: 291, height: 141 })
+render('systemSmall', 1, 'embedded', false, 'default', { width: 170, height: 170 })
+render('systemMedium', 1, 'embedded', false, 'default', { width: 364, height: 170 })
+render('systemLarge', 1, 'embedded', false, 'default', { width: 364, height: 382 })
+console.log('37 mocked view-tree checks passed.')

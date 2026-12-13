@@ -182,7 +182,7 @@ h1{font-size:42px;margin:12px 0 8px;letter-spacing:-1px}
 .vstack{display:flex;flex-direction:column;align-items:center;min-width:0}
 .hstack{display:flex;flex-direction:row;align-items:center;min-width:0}
 .vstack>.hstack{width:100%}
-.text{display:block;line-height:1.18;min-width:0}
+.text{display:block;line-height:1.3;min-width:0}
 .spacer{flex:1;min-width:0;min-height:0}
 .symbol{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;line-height:1}
 .link{display:inline-flex;align-items:center;color:inherit;text-decoration:none;flex-shrink:0}
