@@ -58,6 +58,7 @@ test('settings exposes a SecureField and sends its exact password without a pass
     throw Error('Password must be entered inline')
   }
   const { page, node, login } = pageFor(h)
+  node('Toggle', '记住密码并保持登录').props.onChanged(false)
   node('TextField', '登录邮箱').props.onChanged('test@example.com')
   const fakePassword = ' test-password-value '
   node('SecureField', '登录密码').props.onChanged(fakePassword)
@@ -151,4 +152,105 @@ test('public API connects with bare domain, strips Bearer prefix, and writes nor
     h.load('state.ts').credential(saved).token,
     'rlt_public_test_token',
   )
+})
+
+test('remember-password saves credentials only in Keychain, pre-fills settings, auto-relogins on expiry/401, and clears on forget', async () => {
+  let logins = 0
+  let listCalls = 0
+  let failNextList401 = false
+  const h = harness({
+    config,
+    fetcher: async (url, init) => {
+      if (url.endsWith('/auth/login')) {
+        logins++
+        const body = JSON.parse(init.body)
+        assert.equal(body.email, 'me@example.com')
+        assert.equal(body.password, 'my-secret-pass')
+        return {
+          ok: true,
+          status: 200,
+          cookies: [
+            { name: 'renewlet_session', value: `session-${logins}` },
+            { name: 'renewlet_csrf', value: `csrf-${logins}` },
+          ],
+          json: async () => ({
+            ok: true,
+            data: { type: 'session', session: { expiresAt: '2099-01-01T00:00:00Z' } },
+          }),
+        }
+      }
+      listCalls++
+      if (failNextList401) {
+        failNextList401 = false
+        return { ok: false, status: 401, json: async () => ({}) }
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          data: {
+            subscriptions: [
+              {
+                ...h.load('model.ts').newSubscription('2026-10-10'),
+                id: `sub-${listCalls}`,
+                name: 'Cloud',
+              },
+            ],
+            nextCursor: null,
+          },
+        }),
+      }
+    },
+  })
+  const { node, login } = pageFor(h)
+  assert.equal(node('Toggle', '记住密码并保持登录').props.value, true)
+  node('TextField', '登录邮箱').props.onChanged('me@example.com')
+  node('SecureField', '登录密码').props.onChanged('my-secret-pass')
+  await login()
+  assert.equal(logins, 1)
+  assert.equal(JSON.stringify([...h.data]).includes('my-secret-pass'), false)
+
+  const state = h.load('state.ts')
+  const savedCfg = state.readConfig()
+  assert.equal(state.savedLogin(savedCfg.baseURL).email, 'me@example.com')
+  assert.equal(state.savedLogin(savedCfg.baseURL).password, 'my-secret-pass')
+
+  // Re-opening Settings pre-fills saved email and password from Keychain.
+  const reopened = pageFor(h)
+  assert.equal(reopened.node('TextField', '登录邮箱').props.value, 'me@example.com')
+  assert.equal(reopened.node('SecureField', '登录密码').props.value, 'my-secret-pass')
+
+  // Local expiry triggers transparent auto-relogin and persists fresh session.
+  const authKey = 'renewlet.auth.' + encodeURIComponent(savedCfg.baseURL) + '.session'
+  h.keys.set(
+    authKey,
+    JSON.stringify({
+      baseURL: savedCfg.baseURL,
+      mode: 'session',
+      credential: {
+        mode: 'session',
+        session: 'expired-s',
+        csrf: 'expired-c',
+        expiresAt: '2000-01-01T00:00:00Z',
+      },
+    }),
+  )
+  const snap1 = await state.refresh(savedCfg)
+  assert.equal(snap1.cached, undefined)
+  assert.equal(logins, 2)
+  assert.equal(state.credential(savedCfg).session, 'session-2')
+
+  // Server 401 also triggers transparent auto-relogin once and succeeds.
+  failNextList401 = true
+  const snap2 = await state.refresh(savedCfg)
+  assert.equal(snap2.cached, undefined)
+  assert.equal(logins, 3)
+  assert.equal(state.credential(savedCfg).session, 'session-3')
+
+  // Forget wipes both session cookies and saved password from Keychain.
+  state.forget(savedCfg)
+  assert.equal(state.savedLogin(savedCfg.baseURL), null)
+  assert.equal(state.credential(savedCfg), null)
+  assert.equal(JSON.stringify([...h.data, ...h.keys]).includes('my-secret-pass'), false)
 })

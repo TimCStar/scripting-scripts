@@ -46,6 +46,7 @@ export interface ClientOptions {
   retryTransient?: boolean
   signal?: AbortSignal
   onCredentialUpdated?: (credential: Credential) => void
+  onRelogin?: () => Promise<Credential | null>
 }
 
 export class ClientError extends Error {
@@ -225,7 +226,7 @@ export class RenewletClient {
   readonly baseURL: string
   constructor(
     baseURL: string,
-    readonly credential: Credential | null,
+    public credential: Credential | null,
     readonly fetcher: Fetcher,
     readonly options: ClientOptions = {},
   ) {
@@ -267,19 +268,19 @@ export class RenewletClient {
       headers.Authorization = 'Bearer ' + token
     } else if (c?.mode === 'session') {
       if (!c.session || !c.csrf || /[;\s]/.test(c.session + c.csrf)) {
-        throw new ClientError('请重新登录 Renewlet')
+        throw new ClientError('请重新登录 Renewlet', { status: 401 })
       }
       if (
         !c.expiresAt ||
         Date.parse(c.expiresAt) <= Date.now() ||
         !Number.isFinite(Date.parse(c.expiresAt))
       ) {
-        throw new ClientError('登录会话已过期，请重新登录')
+        throw new ClientError('登录会话已过期，请重新登录', { status: 401 })
       }
       headers.Cookie = `renewlet_session=${c.session}; renewlet_csrf=${c.csrf}`
       if (method !== 'GET') headers['X-Renewlet-CSRF'] = c.csrf
     } else if (!anonymous) {
-      throw new ClientError('尚未连接，请打开设置')
+      throw new ClientError('尚未连接，请打开设置', { status: 401 })
     }
     if (method !== 'GET') headers.Origin = new URL(this.baseURL).origin
     if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -351,12 +352,14 @@ export class RenewletClient {
           (nextCsrf && nextCsrf !== c.csrf) ||
           (typeof nextExpires === 'string' && Number.isFinite(Date.parse(nextExpires)) && nextExpires !== c.expiresAt)
         ) {
-          this.options.onCredentialUpdated({
+          const updated: Credential = {
             mode: 'session',
             session: nextSession || c.session,
             csrf: nextCsrf || c.csrf,
             expiresAt: typeof nextExpires === 'string' && Number.isFinite(Date.parse(nextExpires)) ? nextExpires : c.expiresAt,
-          })
+          }
+          this.credential = updated
+          this.options.onCredentialUpdated(updated)
         }
       }
       return { data: object(raw.data), response }
@@ -369,9 +372,56 @@ export class RenewletClient {
     body?: unknown,
     anonymous = false,
   ): Promise<{ data: Record<string, any>; response: Reply }> {
+    let relogged = false
+    if (!anonymous && this.options.onRelogin && !this.options.signal?.aborted) {
+      const c = this.credential
+      const exp = c?.mode === 'session' && c.expiresAt ? Date.parse(c.expiresAt) : NaN
+      const missingOrExpired =
+        !c ||
+        (c.mode === 'session' &&
+          (!c.session || !c.csrf || !Number.isFinite(exp) || exp <= Date.now()))
+      const expiringSoon =
+        c?.mode === 'session' &&
+        !missingOrExpired &&
+        Number.isFinite(exp) &&
+        exp - Date.now() < 24 * 3600 * 1000
+      if (missingOrExpired) {
+        const fresh = await this.options.onRelogin()
+        if (fresh) {
+          this.credential = fresh
+          relogged = true
+        }
+      } else if (expiringSoon) {
+        try {
+          const fresh = await this.options.onRelogin()
+          if (fresh) {
+            this.credential = fresh
+            relogged = true
+          }
+        } catch {
+          /* Keep using the still-valid session if proactive refresh hits a transient snag. */
+        }
+      }
+    }
+
     try {
       return await this.requestOnce(path, method, body, anonymous)
     } catch (e) {
+      if (
+        !anonymous &&
+        !relogged &&
+        this.options.onRelogin &&
+        !this.options.signal?.aborted &&
+        e instanceof ClientError &&
+        e.status === 401 &&
+        (!this.credential || this.credential.mode === 'session')
+      ) {
+        const fresh = await this.options.onRelogin()
+        if (fresh) {
+          this.credential = fresh
+          return this.requestOnce(path, method, body, anonymous)
+        }
+      }
       const canRetry =
         this.options.retryTransient === true &&
         method === 'GET' &&
@@ -465,7 +515,10 @@ export class RenewletClient {
     id: string | null,
     payload: Record<string, unknown>,
   ): Promise<Subscription> {
-    if (this.credential?.mode !== 'session') {
+    if (
+      this.credential?.mode === 'public' ||
+      (!this.credential && !this.options.onRelogin)
+    ) {
       throw new ClientError('添加或编辑需要登录会话')
     }
     const { data } = await this.request(

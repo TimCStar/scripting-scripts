@@ -30,6 +30,10 @@ const CONFIG = 'renewlet.config.v1',
   SORT = 'renewlet.sort.v1'
 
 export type CacheSource = 'widget' | 'intent' | 'app'
+export interface SavedLogin {
+  email: string
+  password: string
+}
 
 function store(key: string, value: unknown) {
   if (!Storage.set(key, value)) throw new ClientError('本机保存失败，请重试')
@@ -56,6 +60,48 @@ function authKey(c: Config) {
   return 'renewlet.auth.' + encodeURIComponent(c.baseURL) + '.' + c.mode
 }
 
+function loginKey(baseURL: string) {
+  return 'renewlet.login.' + encodeURIComponent(baseURL)
+}
+
+export function savedLogin(baseURL: string): SavedLogin | null {
+  if (!baseURL) return null
+  try {
+    const raw = Keychain.get(loginKey(baseURL))
+    if (!raw) return null
+    const r = object(JSON.parse(raw))
+    if (
+      r.baseURL === baseURL &&
+      typeof r.email === 'string' &&
+      r.email.trim() &&
+      typeof r.password === 'string' &&
+      r.password.length > 0
+    ) {
+      return { email: r.email.trim(), password: r.password }
+    }
+  } catch {}
+  return null
+}
+
+export function saveLogin(baseURL: string, login: SavedLogin): boolean {
+  if (!baseURL || !login.email.trim() || !login.password) return false
+  return Keychain.set(
+    loginKey(baseURL),
+    JSON.stringify({
+      baseURL,
+      email: login.email.trim(),
+      password: login.password,
+    }),
+    { accessibility: 'first_unlock_this_device', synchronizable: false },
+  )
+}
+
+export function clearSavedLogin(baseURL: string): boolean {
+  if (!baseURL) return true
+  const k = loginKey(baseURL)
+  return Keychain.get(k) === null ? true : Keychain.remove(k)
+}
+
 export function credential(c: Config): Credential | null {
   if (c.mode === 'demo') return null
   const raw = Keychain.get(authKey(c))
@@ -78,6 +124,7 @@ export function saveConnection(
   c: Config,
   secret?: Credential,
   initialSubscriptions?: Subscription[],
+  options?: { rememberLogin?: SavedLogin | null },
 ) {
   const prior = readConfig()
   const connectionChanged =
@@ -87,6 +134,13 @@ export function saveConnection(
     !!secret
   if (c.mode !== 'demo' && secret && !persistCredential(c, secret)) {
     throw new ClientError('钥匙串保存失败')
+  }
+  if (c.mode === 'session' && options?.rememberLogin) {
+    if (!saveLogin(c.baseURL, options.rememberLogin)) {
+      throw new ClientError('钥匙串保存账号密码失败')
+    }
+  } else if (options?.rememberLogin === null && c.baseURL) {
+    clearSavedLogin(c.baseURL)
   }
   store(CONFIG, c)
   if (Array.isArray(initialSubscriptions) && c.mode !== 'demo') {
@@ -108,7 +162,69 @@ export function saveConnection(
   Widget.reloadAll()
 }
 
+const relogins = new Map<string, Promise<Credential | null>>()
+
+export async function autoRelogin(
+  c: Config,
+  options: Pick<ClientOptions, 'timeoutSeconds' | 'signal'> = {},
+): Promise<Credential | null> {
+  if (c.mode !== 'session' || !c.baseURL) return null
+  const login = savedLogin(c.baseURL)
+  if (!login) return null
+  const key = c.baseURL + '|' + c.revision
+  if (!options.signal && relogins.has(key)) return relogins.get(key)!
+  const job = (async (): Promise<Credential | null> => {
+    try {
+      const result = await new RenewletClient(
+        c.baseURL,
+        null,
+        fetch as Fetcher,
+        {
+          timeoutSeconds: options.timeoutSeconds ?? 12,
+          signal: options.signal,
+        },
+      ).login(login.email, login.password)
+      if (result.ticket) {
+        throw new ClientError(
+          '登录会话已过期且账户开启了两步验证，请打开设置重新登录',
+        )
+      }
+      if (!result.credential) return null
+      if (readConfig().revision === c.revision) {
+        try {
+          persistCredential(c, result.credential)
+        } catch {}
+      }
+      return result.credential
+    } catch (e) {
+      if (e instanceof ClientError) {
+        if (e.status === 401) {
+          throw new ClientError(
+            '记住的账号或密码已失效，请打开设置重新登录',
+            { status: 401 },
+          )
+        }
+        if (e.status === 403) {
+          throw new ClientError(
+            '自动重登被站点拦截（可能开启了 Turnstile 验证），请打开设置重新登录',
+            { status: 403 },
+          )
+        }
+      }
+      throw e
+    }
+  })()
+  if (!options.signal) {
+    relogins.set(key, job)
+    job.finally(() => {
+      if (relogins.get(key) === job) relogins.delete(key)
+    })
+  }
+  return job
+}
+
 export function client(c: Config, options: ClientOptions = {}) {
+  const canRelogin = c.mode === 'session' && !!savedLogin(c.baseURL)
   return new RenewletClient(c.baseURL, credential(c), fetch as Fetcher, {
     ...options,
     onCredentialUpdated: (next) => {
@@ -116,18 +232,39 @@ export function client(c: Config, options: ClientOptions = {}) {
         try { persistCredential(c, next) } catch {}
       }
     },
+    ...(canRelogin
+      ? {
+          onRelogin: () =>
+            autoRelogin(c, {
+              timeoutSeconds: options.timeoutSeconds,
+              signal: options.signal,
+            }),
+        }
+      : {}),
   })
+}
+
+async function activeSessionCredential(c: Config): Promise<Credential | null> {
+  const current = credential(c)
+  if (c.mode !== 'session') return current
+  const exp = current?.expiresAt ? Date.parse(current.expiresAt) : NaN
+  if (current?.session && Number.isFinite(exp) && exp > Date.now()) return current
+  try {
+    return (await autoRelogin(c)) || current
+  } catch {
+    return current
+  }
 }
 
 export async function loadLogos(c: Config, list: Subscription[]) {
   try {
-    await prepareLogos(c, list, credential(c))
+    await prepareLogos(c, list, await activeSessionCredential(c))
   } catch {}
 }
 
 export async function loadDisplayData(c: Config) {
   try {
-    await prepareDisplayData(c, credential(c))
+    await prepareDisplayData(c, await activeSessionCredential(c))
   } catch {}
 }
 
@@ -321,6 +458,9 @@ export async function disconnect(c: Config) {
 export function forget(c: Config) {
   const key = authKey(c)
   if (Keychain.get(key) !== null && !Keychain.remove(key)) {
+    throw new ClientError('钥匙串移除失败')
+  }
+  if (!clearSavedLogin(c.baseURL)) {
     throw new ClientError('钥匙串移除失败')
   }
   generation++

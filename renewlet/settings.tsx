@@ -5,6 +5,7 @@ import {
   TextField,
   SecureField,
   Picker,
+  Toggle,
   Button,
   Widget,
   Dialog,
@@ -18,9 +19,11 @@ import {
   readConfig,
   saveConnection,
   credential,
+  savedLogin,
   disconnect,
   forget,
   resetDemo,
+  type SavedLogin,
 } from './state'
 import {
   normalizeURL,
@@ -44,15 +47,23 @@ import { IconDiagnostics } from './icon-diagnostics'
 
 export function Settings() {
   const [original] = useState(readConfig),
+    [remembered] = useState<SavedLogin | null>(() =>
+      original.baseURL ? savedLogin(original.baseURL) : null,
+    ),
     [url, setURL] = useState(original.baseURL),
     [mode, setMode] = useState<Mode>(original.mode),
     [days, setDays] = useState(original.days),
     [zone, setZone] = useState(original.zone),
     [refreshMinutes, setRefreshMinutes] = useState(original.refreshMinutes || 30),
-    [email, setEmail] = useState(''),
-    [password, setPassword] = useState(''),
+    [email, setEmail] = useState(remembered?.email || ''),
+    [password, setPassword] = useState(remembered?.password || ''),
+    [remember, setRemember] = useState(
+      () => !!remembered || !(original.mode === 'session' && credential(original)),
+    ),
     [message, setMessage] = useState(
-      '凭证保存在本机钥匙串，密码只在本次登录使用。',
+      remembered
+        ? '已在本机钥匙串记住账号密码，会话过期会自动重登。'
+        : '凭证仅保存在本机钥匙串（不同步 iCloud），开启“记住密码”可自动保持登录态。',
     ),
     [busy, setBusy] = useState(false),
     [gate] = useState(() => ({ busy: false })),
@@ -91,6 +102,7 @@ export function Settings() {
       const c = draft(newLogin)
       if (c.baseURL && c.baseURL !== url) setURL(c.baseURL)
       let secret: Credential | undefined
+      let rememberLogin: SavedLogin | null | undefined
       if (mode === 'public' && newLogin) {
         const token = await Dialog.prompt({
           title: 'Renewlet Public API Token',
@@ -101,12 +113,13 @@ export function Settings() {
         if (token === null) return
         secret = { mode: 'public', token: cleanPublicToken(token) }
       } else if (mode === 'session' && newLogin) {
-        if (!email.trim()) throw new ClientError('请先填写登录邮箱')
+        const submittedEmail = email.trim()
+        if (!submittedEmail) throw new ClientError('请先填写登录邮箱')
         if (!password) throw new ClientError('请填写登录密码')
         const submittedPassword = password
         setPassword('')
         const cl = new RenewletClient(c.baseURL, null, fetch as Fetcher),
-          result = await cl.login(email, submittedPassword)
+          result = await cl.login(submittedEmail, submittedPassword)
         if (result.ticket) {
           const methods = result.methods?.filter((v) =>
             ['totp', 'recovery_code'].includes(v),
@@ -129,22 +142,62 @@ export function Settings() {
           if (code === null) return
           secret = await cl.verify(result.ticket, code, method)
         } else secret = result.credential
+        rememberLogin = remember
+          ? { email: submittedEmail, password: submittedPassword }
+          : null
+      } else if (mode === 'session' && !newLogin) {
+        if (!remember) rememberLogin = null
+        else if (email.trim() && password) {
+          rememberLogin = { email: email.trim(), password }
+        }
       }
       let verifiedSubscriptions: Subscription[] | undefined
       if (mode !== 'demo') {
         secret = secret || credential(c) || undefined
-        if (!secret) {
+        const fallbackLogin =
+          mode === 'session'
+            ? rememberLogin || savedLogin(c.baseURL)
+            : null
+        if (!secret && !fallbackLogin) {
           throw new ClientError('请先连接或登录，切换站点不能复用原站凭证')
         }
-        verifiedSubscriptions = await new RenewletClient(
+        const verifyClient = new RenewletClient(
           c.baseURL,
-          secret,
+          secret || null,
           fetch as Fetcher,
-          { retryTransient: true },
-        ).list()
+          {
+            retryTransient: true,
+            ...(fallbackLogin
+              ? {
+                  onRelogin: async () => {
+                    const res = await new RenewletClient(
+                      c.baseURL,
+                      null,
+                      fetch as Fetcher,
+                    ).login(fallbackLogin.email, fallbackLogin.password)
+                    if (res.ticket) {
+                      throw new ClientError('会话已过期且需要两步验证，请重新登录')
+                    }
+                    if (res.credential) secret = res.credential
+                    return res.credential || null
+                  },
+                }
+              : {}),
+          },
+        )
+        verifiedSubscriptions = await verifyClient.list()
       }
-      saveConnection(c, secret, verifiedSubscriptions)
-      setMessage('已保存并完成同步，小组件已立即更新。')
+      saveConnection(
+        c,
+        secret,
+        verifiedSubscriptions,
+        rememberLogin !== undefined ? { rememberLogin } : undefined,
+      )
+      setMessage(
+        mode === 'session' && remember
+          ? '已保存并记住密码，会话过期将自动续登。'
+          : '已保存并完成同步，小组件已立即更新。',
+      )
       dismiss()
     } catch (e) {
       setMessage(errorMessage(e))
@@ -170,7 +223,8 @@ export function Settings() {
     try {
       if (localOnly) forget(original)
       else await disconnect(original)
-      setMessage('已移除凭证和快照。')
+      setPassword('')
+      setMessage('已移除凭证、记住的密码和快照。')
     } catch (e) {
       setMessage(errorMessage(e) + '；网络不可用时可选择仅移除本机凭证。')
     } finally {
@@ -219,6 +273,7 @@ export function Settings() {
           <>
             <TextField
               title="登录邮箱"
+              prompt="输入 Renewlet 邮箱"
               value={email}
               onChanged={setEmail}
               keyboardType="emailAddress"
@@ -226,9 +281,17 @@ export function Settings() {
             />
             <SecureField
               title="登录密码"
-              prompt="输入 Renewlet 密码"
+              prompt={
+                remembered ? '已保存钥匙串，可直接登录或修改' : '输入 Renewlet 密码'
+              }
               value={password}
               onChanged={setPassword}
+              disabled={busy}
+            />
+            <Toggle
+              title="记住密码并保持登录"
+              value={remember}
+              onChanged={setRemember}
               disabled={busy}
             />
           </>

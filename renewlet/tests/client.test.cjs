@@ -238,3 +238,63 @@ test('fetch is invoked unbound, truncated ellipsis tokens are caught, and transp
       !e.message.includes('secret'),
   )
 })
+
+test('session client proactively refreshes near-expiry sessions and recovers from server 401 without looping', async () => {
+  const h = harness()
+  const clientMod = h.load('client.ts')
+  const m = h.load('model.ts')
+  let relogins = 0
+  let seenCookie = ''
+  const nearExpiry = new Date(Date.now() + 2 * 3600 * 1000).toISOString()
+  const cl = new clientMod.RenewletClient(
+    'https://subs.ovo.today',
+    { mode: 'session', session: 'old-s', csrf: 'old-c', expiresAt: nearExpiry },
+    async (_url, init) => {
+      seenCookie = init.headers.Cookie
+      return reply({
+        subscriptions: [{ ...m.newSubscription('2026-10-10'), id: 's1', name: 'S1' }],
+        nextCursor: null,
+      })
+    },
+    {
+      onRelogin: async () => {
+        relogins++
+        return {
+          mode: 'session',
+          session: 'fresh-s',
+          csrf: 'fresh-c',
+          expiresAt: '2099-01-01T00:00:00Z',
+        }
+      },
+    },
+  )
+  assert.equal((await cl.list()).length, 1)
+  assert.equal(relogins, 1)
+  assert.equal(seenCookie, 'renewlet_session=fresh-s; renewlet_csrf=fresh-c')
+
+  // Persistent 401 only attempts relogin once and does not infinite-loop.
+  let relogin401 = 0
+  let calls401 = 0
+  const stubborn = new clientMod.RenewletClient(
+    'https://subs.ovo.today',
+    { mode: 'session', session: 's1', csrf: 'c1', expiresAt: '2099-01-01T00:00:00Z' },
+    async () => {
+      calls401++
+      return { ok: false, status: 401, json: async () => ({}) }
+    },
+    {
+      onRelogin: async () => {
+        relogin401++
+        return {
+          mode: 'session',
+          session: 's2',
+          csrf: 'c2',
+          expiresAt: '2099-01-01T00:00:00Z',
+        }
+      },
+    },
+  )
+  await assert.rejects(() => stubborn.list(), /凭证无效或已过期/)
+  assert.equal(relogin401, 1)
+  assert.equal(calls401, 2)
+})
