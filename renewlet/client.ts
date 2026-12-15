@@ -58,9 +58,76 @@ export class ClientError extends Error {
   }
 }
 
+function errNameOf(e: unknown): string {
+  const name = object(e).name
+  return typeof name === 'string' ? name : ''
+}
+
+function redactDiagnostic(raw: string): string {
+  return raw
+    .replace(/https?:\/\/\S+/gi, '<url>')
+    .replace(/\bBearer\s+\S+/gi, 'Bearer <redacted>')
+    .replace(/\brlt_[A-Za-z0-9_-]+/g, '<token>')
+    .replace(/renewlet_(?:session|csrf)=[^;\s]+/gi, '<cookie>')
+    .replace(/\?[^\s)]+/g, '')
+    .replace(/[A-Za-z0-9_-]{28,}/g, '<redacted>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 96)
+}
+
+export function describeTransportError(e: unknown): string {
+  const rec = object(e)
+  const name = errNameOf(e)
+  const rawMsg =
+    typeof rec.message === 'string'
+      ? rec.message
+      : typeof e === 'string'
+        ? e
+        : ''
+  const code =
+    typeof rec.code === 'string' || typeof rec.code === 'number'
+      ? String(rec.code)
+      : ''
+  const detail = redactDiagnostic(
+    [name && name !== 'Error' ? name : '', code ? `#${code}` : '', rawMsg]
+      .filter(Boolean)
+      .join(': '),
+  )
+  const lower = `${name} ${code} ${rawMsg}`.toLowerCase()
+  const base =
+    /timed?\s*out|-1001\b/.test(lower)
+      ? '请求超时，请检查网络或代理'
+      : /ssl|tls|cert|trust|-120[0-6]\b/.test(lower)
+        ? 'TLS / 证书校验失败，请检查代理 MITM 或站点证书'
+        : /hostname|dns|nxdomain|not be found|-1003\b/.test(lower)
+          ? '域名解析失败，请检查 DNS 或代理规则'
+          : /connection was lost|reset|broken pipe|eof|-1005\b/.test(lower)
+            ? 'HTTPS 连接中断，请检查代理节点或网络'
+            : /offline|could not connect|network is down|-1004\b|-1009\b/.test(lower)
+              ? '无法连接服务器，请检查网络或代理设置'
+              : /bytestring|invalid header|header value/.test(lower)
+                ? '请求头含非法字符，请重新复制纯英文 Token'
+                : 'HTTPS 网络请求失败，请检查地址、证书、网络或代理设置'
+  return detail ? `${base}（${detail}）` : base
+}
+
+export function cleanPublicToken(raw: string): string {
+  return raw
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim()
+    .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, '')
+    .trim()
+    .replace(/^Bearer\s+/i, '')
+    .trim()
+    .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, '')
+    .trim()
+}
+
 export function errorMessage(e: unknown): string {
   if (e instanceof ClientError) return e.message
-  if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+  const name = errNameOf(e)
+  if (name === 'TimeoutError' || name === 'AbortError') {
     return '请求超时，请检查网络或服务器'
   }
   if (e instanceof SyntaxError) {
@@ -70,7 +137,7 @@ export function errorMessage(e: unknown): string {
     return e.message
   }
   if (e instanceof TypeError) {
-    return 'HTTPS 网络请求失败，请检查地址、证书、网络或代理设置'
+    return describeTransportError(e)
   }
   return '连接或数据校验失败，请检查网络和站点版本'
 }
@@ -122,7 +189,12 @@ function sameOriginRedirect(baseURL: string, method: string, headers: Record<str
     try {
       const target = new URL(redirect.url, baseURL)
       if (target.protocol !== 'https:' || target.origin !== baseOrigin) return null
-      return { url: target.toString(), method: 'GET', headers: { ...headers } }
+      return {
+        url: target.toString(),
+        method: 'GET',
+        headers: { ...headers },
+        cookies: [],
+      }
     } catch {
       return null
     }
@@ -178,9 +250,19 @@ export class RenewletClient {
       if (method !== 'GET' || !path.startsWith('/api/public/v1/')) {
         throw new ClientError('Public API Token 仅可读取，请在设置中登录后编辑')
       }
-      const token = (c.token || '').trim().replace(/^Bearer\s+/i, '').trim()
-      if (!token || /[\r\n\s]/.test(token)) {
+      const token = cleanPublicToken(c.token || '')
+      if (!token) {
         throw new ClientError('请保存有效的 Public API Token')
+      }
+      if (/…|\.\.\./.test(token)) {
+        throw new ClientError(
+          '检测到省略号：不能复制列表中截断的 Token 前缀，请在 Renewlet 新建 Token 时复制完整明文',
+        )
+      }
+      if (!/^[\x21-\x7e]+$/.test(token)) {
+        throw new ClientError(
+          'Public API Token 含空格或非 ASCII 字符，请重新复制完整明文',
+        )
       }
       headers.Authorization = 'Bearer ' + token
     } else if (c?.mode === 'session') {
@@ -206,26 +288,21 @@ export class RenewletClient {
       const init: Parameters<Fetcher>[1] = {
         method,
         headers,
-        timeout: timeoutSeconds,
+        timeout: timeoutSeconds + 2,
         handleRedirect: sameOriginRedirect(this.baseURL, method, headers),
       }
       if (body !== undefined) init.body = JSON.stringify(body)
       if (signal) init.signal = signal
       let response: Reply
+      const doFetch = this.fetcher
       try {
-        response = await this.fetcher(this.baseURL + path, init)
+        response = await doFetch(this.baseURL + path, init)
       } catch (err) {
-        if (
-          err instanceof ClientError ||
-          (err instanceof Error &&
-            (err.name === 'TimeoutError' || err.name === 'AbortError'))
-        ) {
+        const name = errNameOf(err)
+        if (err instanceof ClientError || name === 'TimeoutError' || name === 'AbortError') {
           throw err
         }
-        throw new ClientError(
-          'HTTPS 网络请求失败，请检查地址、证书、网络或代理设置',
-          { retryable: true },
-        )
+        throw new ClientError(describeTransportError(err), { retryable: true })
       }
       // Never surface arbitrary server text: it may contain credentials or proxy diagnostics.
       if (!response.ok) {

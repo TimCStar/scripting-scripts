@@ -34,6 +34,7 @@ import {
 import {
   RenewletClient,
   ClientError,
+  cleanPublicToken,
   errorMessage,
   type Fetcher,
   type Credential,
@@ -98,8 +99,7 @@ export function Settings() {
           placeholder: 'rlt_…',
         })
         if (token === null) return
-        const cleaned = token.trim().replace(/^Bearer\s+/i, '').trim()
-        secret = { mode: 'public', token: cleaned }
+        secret = { mode: 'public', token: cleanPublicToken(token) }
       } else if (mode === 'session' && newLogin) {
         if (!email.trim()) throw new ClientError('请先填写登录邮箱')
         if (!password) throw new ClientError('请填写登录密码')

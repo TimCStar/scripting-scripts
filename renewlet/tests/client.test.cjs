@@ -188,3 +188,53 @@ test('public API strips optional Bearer prefix, omits undefined body on GET, and
     (e) => e instanceof clientMod.ClientError && /订阅响应格式不兼容/.test(e.message),
   )
 })
+
+test('fetch is invoked unbound, truncated ellipsis tokens are caught, and transport errors surface redacted diagnostics', async () => {
+  let receiver = 'unset'
+  const h = harness()
+  const clientMod = h.load('client.ts')
+  const m = h.load('model.ts')
+  const okClient = new clientMod.RenewletClient(
+    'https://subs.ovo.today',
+    { mode: 'public', token: '\u200B"Bearer rlt_clean_token_123"\uFEFF' },
+    async function (_url, init) {
+      'use strict'
+      receiver = this
+      assert.equal(init.headers.Authorization, 'Bearer rlt_clean_token_123')
+      return reply({
+        subscriptions: [{ ...m.newSubscription('2026-10-10'), id: 'ok1', name: 'OK' }],
+        nextCursor: null,
+      })
+    },
+  )
+  assert.equal((await okClient.list()).length, 1)
+  assert.equal(receiver, undefined)
+
+  const truncated = new clientMod.RenewletClient(
+    'https://subs.ovo.today',
+    { mode: 'public', token: 'rlt_12345678…' },
+    async () => {
+      throw Error('must not fetch')
+    },
+  )
+  await assert.rejects(() => truncated.list(), /省略号/)
+
+  const failing = new clientMod.RenewletClient(
+    'https://subs.ovo.today',
+    { mode: 'public', token: 'rlt_valid_ascii_token' },
+    async () => {
+      throw new TypeError(
+        'An SSL error has occurred for https://subs.ovo.today/api?k=secret Bearer rlt_secret_token_abcdefghijklmnopqrstuvwxyz1234',
+      )
+    },
+  )
+  await assert.rejects(
+    () => failing.list(),
+    (e) =>
+      e instanceof clientMod.ClientError &&
+      /TLS \/ 证书校验失败/.test(e.message) &&
+      /SSL error/.test(e.message) &&
+      !e.message.includes('subs.ovo.today') &&
+      !e.message.includes('secret'),
+  )
+})
