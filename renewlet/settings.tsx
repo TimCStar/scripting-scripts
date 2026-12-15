@@ -88,16 +88,18 @@ export function Settings() {
     setBusy(true)
     try {
       const c = draft(newLogin)
+      if (c.baseURL && c.baseURL !== url) setURL(c.baseURL)
       let secret: Credential | undefined
       if (mode === 'public' && newLogin) {
         const token = await Dialog.prompt({
           title: 'Renewlet Public API Token',
-          message: '在 Renewlet 设置中创建，只提供读取权限。',
+          message: '在 Renewlet 设置中创建（rlt_ 开头），只提供读取权限。',
           obscureText: true,
           placeholder: 'rlt_…',
         })
         if (token === null) return
-        secret = { mode: 'public', token: token.trim() }
+        const cleaned = token.trim().replace(/^Bearer\s+/i, '').trim()
+        secret = { mode: 'public', token: cleaned }
       } else if (mode === 'session' && newLogin) {
         if (!email.trim()) throw new ClientError('请先填写登录邮箱')
         if (!password) throw new ClientError('请填写登录密码')
@@ -145,13 +147,7 @@ export function Settings() {
       setMessage('已保存并完成同步，小组件已立即更新。')
       dismiss()
     } catch (e) {
-      setMessage(
-        e instanceof ClientError
-          ? errorMessage(e)
-          : e instanceof Error && e.message.startsWith('请输入')
-            ? e.message
-            : '连接失败，请检查 HTTPS 地址、网络、凭证和站点版本',
-      )
+      setMessage(errorMessage(e))
     } finally {
       gate.busy = false
       setBusy(false)
@@ -214,7 +210,7 @@ export function Settings() {
         </Picker>
         <TextField
           title="站点地址"
-          prompt="https://renewlet.example.com"
+          prompt="subs.example.com 或 https://…"
           value={url}
           onChanged={setURL}
           disabled={busy}
@@ -353,13 +349,20 @@ export function Settings() {
           />
         </Section>
       )}
-      {url.startsWith('https://') ? (
-        <Section>
-          <Link url={url}>
-            <Text foregroundStyle={palette.accent}>打开 Renewlet 网页 ↗</Text>
-          </Link>
-        </Section>
-      ) : null}
+      {(() => {
+        try {
+          const href = url.trim() ? normalizeURL(url) : ''
+          return href ? (
+            <Section>
+              <Link url={href}>
+                <Text foregroundStyle={palette.accent}>打开 Renewlet 网页 ↗</Text>
+              </Link>
+            </Section>
+          ) : null
+        } catch {
+          return null
+        }
+      })()}
     </Form>
   )
 }

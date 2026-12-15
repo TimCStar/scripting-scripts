@@ -115,3 +115,40 @@ test('changing connection mode and leaving settings clears the password', () => 
   page.render().props.onDisappear()
   assert.equal(node('SecureField', '登录密码').props.value, '')
 })
+
+test('public API connects with bare domain, strips Bearer prefix, and writes normalized HTTPS URL back', async () => {
+  let requestedURL = ''
+  let authHeader = ''
+  const h = harness({
+    config: { ...config, baseURL: '', mode: 'public' },
+    fetcher: async (url, init) => {
+      requestedURL = url
+      authHeader = init.headers.Authorization
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          data: { subscriptions: [], nextCursor: null },
+        }),
+      }
+    },
+  })
+  h.bridge.Dialog.prompt = async () => '  Bearer rlt_public_test_token  '
+  const { page, node } = pageFor(h)
+  node('TextField', '站点地址').props.onChanged('subs.ovo.today/api/public/v1')
+  await node('Button', '输入 Token 并保存连接').props.action()
+  assert.equal(
+    requestedURL,
+    'https://subs.ovo.today/api/public/v1/subscriptions?limit=100',
+  )
+  assert.equal(authHeader, 'Bearer rlt_public_test_token')
+  assert.equal(node('TextField', '站点地址').props.value, 'https://subs.ovo.today')
+  assert.equal(h.result.dismissed, true)
+  const saved = h.load('state.ts').readConfig()
+  assert.equal(saved.baseURL, 'https://subs.ovo.today')
+  assert.equal(
+    h.load('state.ts').credential(saved).token,
+    'rlt_public_test_token',
+  )
+})

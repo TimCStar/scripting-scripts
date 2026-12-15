@@ -155,3 +155,36 @@ test('same-origin HTTPS GET redirects are allowed while cross-origin redirects a
   assert.equal(updated.session, 'rotated-s')
   assert.equal(updated.csrf, 'old-c')
 })
+
+test('public API strips optional Bearer prefix, omits undefined body on GET, and wraps parse errors cleanly', async () => {
+  let seenInit
+  const { client, m } = setup(
+    async (_url, init) => {
+      seenInit = init
+      return reply({
+        subscriptions: [
+          { ...m.newSubscription('2026-10-10'), id: 'p1', name: 'Pro' },
+        ],
+        nextCursor: null,
+      })
+    },
+    { mode: 'public', token: 'Bearer rlt_example_token' },
+  )
+  const list = await client.list()
+  assert.equal(list.length, 1)
+  assert.equal(seenInit.headers.Authorization, 'Bearer rlt_example_token')
+  assert.equal('body' in seenInit, false)
+
+  const h = harness()
+  const clientMod = h.load('client.ts')
+  const bad = new clientMod.RenewletClient(
+    'subs.ovo.today',
+    { mode: 'public', token: 'rlt_test' },
+    async () => reply({ subscriptions: [{ id: 'broken' }], nextCursor: null }),
+  )
+  assert.equal(bad.baseURL, 'https://subs.ovo.today')
+  await assert.rejects(
+    () => bad.list(),
+    (e) => e instanceof clientMod.ClientError && /订阅响应格式不兼容/.test(e.message),
+  )
+})

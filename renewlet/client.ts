@@ -64,7 +64,13 @@ export function errorMessage(e: unknown): string {
     return '请求超时，请检查网络或服务器'
   }
   if (e instanceof SyntaxError) {
-    return '服务器返回非 JSON 响应，请检查地址或站点验证'
+    return '服务器返回非 JSON 响应，请检查站点地址或站点验证'
+  }
+  if (e instanceof Error && /^(请输入|订阅响应|金额)/.test(e.message)) {
+    return e.message
+  }
+  if (e instanceof TypeError) {
+    return 'HTTPS 网络请求失败，请检查地址、证书、网络或代理设置'
   }
   return '连接或数据校验失败，请检查网络和站点版本'
 }
@@ -116,7 +122,7 @@ function sameOriginRedirect(baseURL: string, method: string, headers: Record<str
     try {
       const target = new URL(redirect.url, baseURL)
       if (target.protocol !== 'https:' || target.origin !== baseOrigin) return null
-      return { ...redirect, method: 'GET', headers: { ...headers }, body: undefined }
+      return { url: target.toString(), method: 'GET', headers: { ...headers } }
     } catch {
       return null
     }
@@ -172,10 +178,11 @@ export class RenewletClient {
       if (method !== 'GET' || !path.startsWith('/api/public/v1/')) {
         throw new ClientError('Public API Token 仅可读取，请在设置中登录后编辑')
       }
-      if (!c.token || /[\r\n]/.test(c.token)) {
+      const token = (c.token || '').trim().replace(/^Bearer\s+/i, '').trim()
+      if (!token || /[\r\n\s]/.test(token)) {
         throw new ClientError('请保存有效的 Public API Token')
       }
-      headers.Authorization = 'Bearer ' + c.token
+      headers.Authorization = 'Bearer ' + token
     } else if (c?.mode === 'session') {
       if (!c.session || !c.csrf || /[;\s]/.test(c.session + c.csrf)) {
         throw new ClientError('请重新登录 Renewlet')
@@ -196,14 +203,30 @@ export class RenewletClient {
     if (body !== undefined) headers['Content-Type'] = 'application/json'
 
     return withTimeout(async (signal) => {
-      const response = await this.fetcher(this.baseURL + path, {
+      const init: Parameters<Fetcher>[1] = {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
         timeout: timeoutSeconds,
-        signal,
         handleRedirect: sameOriginRedirect(this.baseURL, method, headers),
-      })
+      }
+      if (body !== undefined) init.body = JSON.stringify(body)
+      if (signal) init.signal = signal
+      let response: Reply
+      try {
+        response = await this.fetcher(this.baseURL + path, init)
+      } catch (err) {
+        if (
+          err instanceof ClientError ||
+          (err instanceof Error &&
+            (err.name === 'TimeoutError' || err.name === 'AbortError'))
+        ) {
+          throw err
+        }
+        throw new ClientError(
+          'HTTPS 网络请求失败，请检查地址、证书、网络或代理设置',
+          { retryable: true },
+        )
+      }
       // Never surface arbitrary server text: it may contain credentials or proxy diagnostics.
       if (!response.ok) {
         throw new ClientError(
@@ -221,7 +244,22 @@ export class RenewletClient {
           { status: response.status, retryable: response.status === 502 || response.status === 504 },
         )
       }
-      const raw = object(await response.json())
+      let parsedBody: unknown
+      try {
+        parsedBody = await response.json()
+      } catch (err) {
+        if (
+          err instanceof ClientError ||
+          (err instanceof Error &&
+            (err.name === 'TimeoutError' || err.name === 'AbortError'))
+        ) {
+          throw err
+        }
+        throw new ClientError(
+          '服务器返回非 JSON 响应，请检查站点地址或站点验证',
+        )
+      }
+      const raw = object(parsedBody)
       if (raw.ok !== true || !raw.data || typeof raw.data !== 'object') {
         throw new ClientError('响应格式不兼容，请检查站点版本')
       }
@@ -275,6 +313,18 @@ export class RenewletClient {
       : '/api/app/subscriptions'
   }
 
+  private parseRow(row: unknown): Subscription {
+    try {
+      return parseSubscription(row)
+    } catch (err) {
+      throw new ClientError(
+        err instanceof Error && err.message
+          ? err.message
+          : '订阅响应格式不兼容',
+      )
+    }
+  }
+
   async list(): Promise<Subscription[]> {
     const result: Subscription[] = [],
       ids = new Set<string>(),
@@ -293,7 +343,7 @@ export class RenewletClient {
         throw new ClientError('分页响应格式不兼容')
       }
       for (const row of data.subscriptions) {
-        const s = parseSubscription(row)
+        const s = this.parseRow(row)
         if (!ids.has(s.id)) {
           ids.add(s.id)
           result.push(s)
@@ -314,7 +364,7 @@ export class RenewletClient {
     const { data } = await this.request(
       this.prefix() + '/' + encodeURIComponent(id),
     )
-    return parseSubscription(data.subscription)
+    return this.parseRow(data.subscription)
   }
 
   async displayConfig(): Promise<{
@@ -346,7 +396,7 @@ export class RenewletClient {
       id ? 'PATCH' : 'POST',
       payload,
     )
-    return parseSubscription(data.subscription)
+    return this.parseRow(data.subscription)
   }
 
   async login(

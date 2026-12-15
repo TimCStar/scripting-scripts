@@ -124,10 +124,42 @@ test('configuration keeps demo blank URL, rejects insecure credential-bearing or
     m.normalizeURL('https://example.com/sub/'),
     'https://example.com/sub',
   )
+  assert.equal(m.normalizeURL('subs.ovo.today'), 'https://subs.ovo.today')
+  assert.equal(
+    m.normalizeURL('subs.ovo.today/api/public/v1/'),
+    'https://subs.ovo.today',
+  )
+  assert.equal(
+    m.normalizeURL('subs.ovo.today/renewlet/'),
+    'https://subs.ovo.today/renewlet',
+  )
   for (const u of [
     'http://example.com',
     'https://a:b@example.com',
     'https://example.com?q=key',
+    'javascript:alert(1)',
   ])
     assert.throws(() => m.normalizeURL(u))
+})
+
+test('parseSubscription accepts newer Renewlet balance fields, numeric price, omitted startDate and ISO dates', () => {
+  const m = core()
+  const parsed = m.parseSubscription({
+    id: 'sub_1',
+    name: 'Cloud',
+    price: 12.5,
+    currency: ' usd ',
+    balance: '50.123456',
+    balanceCurrency: 'EUR',
+    billingCycle: 'monthly',
+    category: 'ai_tools',
+    status: 'active',
+    nextBillingDate: '2026-12-31T00:00:00Z',
+    logo: '/icons/payment-methods/alipay.svg',
+  })
+  assert.equal(parsed.price, '12.5')
+  assert.equal(parsed.currency, 'USD')
+  assert.equal(parsed.startDate, null)
+  assert.equal(parsed.nextBillingDate, '2026-12-31')
+  assert.equal(parsed.logo, '/icons/payment-methods/alipay.svg')
 })

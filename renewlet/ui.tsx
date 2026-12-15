@@ -5,7 +5,7 @@ import {
   displayPaymentMethod,
 } from './display-data'
 import { cnyLabel } from './presentation'
-import { readLogo, logoBackground } from './icons'
+import { readLogo, logoBackground, renderSVG } from './icons'
 import { readConfig, loadLogos } from './state'
 import {
   dueFor,
@@ -104,7 +104,7 @@ function IconContent({
       >
         {'svg' in logo ? (
           <SVG
-            code={logo.svg}
+            code={renderSVG(logo.svg)}
             resizable
             renderingMode="original"
             widgetAccentedRenderingMode="fullColor"

@@ -83,10 +83,10 @@ export function Dashboard() {
           loadLogos(c, [
             ...sorted(fresh.subscriptions, readSort(), today(c.zone)).slice(
               0,
-              40,
+              60,
             ),
             ...upcoming(fresh.subscriptions, today(c.zone), c.days)
-              .slice(0, 6)
+              .slice(0, 8)
               .map((d) => d.subscription),
           ]),
         ]

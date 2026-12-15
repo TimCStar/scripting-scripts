@@ -647,3 +647,58 @@ test('widget vectors have bounded raster dimensions and unsafe legacy raster cac
   }
   assert.equal(i.readLogo(c, s, true), null)
 })
+
+test('SVG normalization handles Illustrator CSS, missing viewBox, renderSVG sizing, relative redirects and jsDelivr mirror fallback', async () => {
+  const h = harness({ config: c }),
+    i = h.load('icons.ts')
+  // Tailscale-like Illustrator CSS with enable-background & tag.class selector
+  const normalized = i.safeSVG(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><title>Brand &copy;</title><style>path.st0{opacity:.2;enable-background:new}</style><path class="st0" d="M0 0h10v10z"/></svg>',
+  )
+  assert.ok(normalized)
+  assert.match(normalized, /opacity="\.2"/)
+  assert.doesNotMatch(normalized, /enable-background|style=/)
+
+  // Google-One-like SVG with numeric width/height and no viewBox
+  const synthesized = i.widgetSVG(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="160"><path d="M0 0h80v160z"/></svg>',
+  )
+  assert.ok(synthesized)
+  assert.match(synthesized, /viewBox="0 0 80 160"/)
+  assert.match(synthesized, /width="60" height="120"/)
+
+  // App renderSVG adds explicit pixel width/height to viewBox-only SVGs
+  const appSized = i.renderSVG(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0"/></svg>',
+  )
+  assert.match(appSized, /width="120" height="120"/)
+
+  // LobeHub / Figma SVGs (Anthropic, DeepSeek, Gemini, Perplexity, Copilot)
+  const lobehub = i.safeSVG(
+    '<svg fill="#ffff" fill-rule="evenodd" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Anthropic</title><mask id="a" style="mask-type:alpha"><path d="M0 0h24v24z"/></mask><path d="M1 1h22v22z"/></svg>',
+  )
+  assert.ok(lobehub)
+  assert.match(lobehub, /fill="#ffffff"/)
+  assert.match(lobehub, /mask-type="alpha"/)
+  assert.doesNotMatch(lobehub, /flex:|line-height:|style=/)
+  assert.equal(i.logoBackground({ svg: lobehub }), '#293147')
+
+  // jsDelivr mirror fallback rescues HTTP 403 from testingcf.jsdelivr.net
+  const tried = []
+  const h2 = harness({
+    config: c,
+    fetcher: async (url, init) => {
+      tried.push(url)
+      if (url.includes('testingcf.jsdelivr.net')) return { ok: false, status: 403 }
+      const rel = await init.handleRedirect({ url: '/gh/selfhst/icons@main/svg/demo.svg' })
+      assert.equal(rel.url, 'https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/demo.svg')
+      return response()
+    },
+  })
+  const icons2 = h2.load('icons.ts')
+  const s = sub(h2, 'https://testingcf.jsdelivr.net/gh/selfhst/icons@main/svg/demo.svg')
+  const [res] = await icons2.prepareLogos(c, [s], auth, true)
+  assert.equal(res.ok, true)
+  assert.equal(tried.length, 2)
+  assert.match(tried[1], /^https:\/\/cdn\.jsdelivr\.net\/gh\//)
+})

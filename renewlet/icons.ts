@@ -48,10 +48,11 @@ function key(c: Config, logo: string) {
 }
 // Only static, self-contained vector artwork reaches the SVG renderer.
 export function safeSVG(input: string): string | null {
-  // Exported artwork often contains comments, a standard SVG DTD or simple CSS.
-  // Strip the DTD without resolving it; internal subsets/entities remain forbidden.
+  // Exported artwork often contains comments, metadata/title/desc, a standard SVG DTD or simple CSS.
+  // Strip metadata and DTD without resolving them; internal subsets/entities remain forbidden.
   input = input
     .replace(/<!--[^]*?-->/g, '')
+    .replace(/<(?:metadata|title|desc)\b[^>]*>[^]*?<\/(?:metadata|title|desc)>/gi, '')
     .replace(
       /<!DOCTYPE\s+svg\s+(?:PUBLIC\s+"[^"]*"\s+"[^"]*"|SYSTEM\s+"[^"]*")\s*>/gi,
       '',
@@ -73,19 +74,26 @@ export function safeSVG(input: string): string | null {
   // Entity-encoded URLs/attribute names cannot bypass reference checks.
   if (/&#|&(?!amp;|lt;|gt;|quot;|apos;)[A-Za-z]/i.test(input)) return null
   const allowed =
-    /^(?:fill|stroke|opacity|fill-opacity|stroke-opacity|stroke-width|fill-rule|clip-rule|stroke-linecap|stroke-linejoin|stroke-miterlimit|stop-color|stop-opacity|stroke-dasharray|stroke-dashoffset|clip-path|mask|filter|color|color-interpolation|color-interpolation-filters|flood-color|flood-opacity)$/
+    /^(?:fill|stroke|opacity|fill-opacity|stroke-opacity|stroke-width|fill-rule|clip-rule|stroke-linecap|stroke-linejoin|stroke-miterlimit|stop-color|stop-opacity|stroke-dasharray|stroke-dashoffset|clip-path|mask|mask-type|filter|color|color-interpolation|color-interpolation-filters|flood-color|flood-opacity|display|visibility|paint-order|shape-rendering|vector-effect|font-family|font-size|font-weight|font-style|text-anchor|dominant-baseline|alignment-baseline|mix-blend-mode|isolation)$/
+  const ignored =
+    /^(?:enable-background|overflow|color-rendering|image-rendering|text-rendering|cursor|pointer-events|user-select|white-space|letter-spacing|word-spacing|baseline-shift|direction|transform-origin|transform-box|flex|flex-grow|flex-shrink|flex-basis|align-items|align-self|justify-content|line-height|vertical-align|margin|margin-top|margin-right|margin-bottom|margin-left|padding|padding-top|padding-right|padding-bottom|padding-left|box-sizing|text-decoration|text-transform|font-variant|font-stretch|outline|border|border-radius|transition|will-change|contain|touch-action|appearance|object-fit|object-position|zoom|-webkit-[\w-]+|-moz-[\w-]+|-ms-[\w-]+|-o-[\w-]+)$/
   function declarations(css: string): string | null {
     let attrs = ''
     for (const part of css.split(';').filter((x) => x.trim())) {
       const match = part.trim().match(/^([\w-]+)\s*:\s*([^]*?)$/)
-      if (!match || !allowed.test(match[1]) || /[<>"'{}&]/.test(match[2]))
-        return null
-      attrs += ` ${match[1]}="${match[2].trim()}"`
+      if (!match) return null
+      const prop = match[1].toLowerCase()
+      const val = match[2].trim()
+      if (/[<>"'{}&\\]|expression\s*\(|javascript:/i.test(val)) return null
+      if (allowed.test(prop)) attrs += ` ${prop}="${val}"`
+      else if (!ignored.test(prop)) return null
     }
     return attrs
   }
   let invalid = false
-  const rules: { selector: string; attrs: string }[] = []
+  type StyleRule = { tag?: string; cls?: string; id?: string; attrs: string }
+  const rules: StyleRule[] = []
+  const allowedTag = /^(?:svg|g|path|rect|circle|ellipse|polygon|polyline|line|stop|use|text|tspan)$/i
   input = input.replace(
     /<style\b[^>]*>([^]*?)<\/style>/gi,
     (_, css: string) => {
@@ -94,10 +102,22 @@ export function safeSVG(input: string): string | null {
         /([^{}]+)\{([^{}]*)\}/g,
         (_, selectors: string, body: string) => {
           const attrs = declarations(body)
-          for (const selector of selectors.split(',').map((x) => x.trim())) {
-            if (!/^[.#][A-Za-z_][\w-]*$/.test(selector) || attrs === null)
+          for (const selector of selectors.split(',').map((x) => x.trim()).filter(Boolean)) {
+            if (attrs === null) {
               invalid = true
-            else rules.push({ selector, attrs })
+              continue
+            }
+            const m = /^(?:([A-Za-z][\w-]*))?(?:([.#])([A-Za-z_][\w-]*))?$/.exec(selector)
+            if (!m || (!m[1] && !m[3]) || (m[1] && !allowedTag.test(m[1]))) {
+              invalid = true
+            } else {
+              rules.push({
+                tag: m[1]?.toLowerCase(),
+                cls: m[2] === '.' ? m[3] : undefined,
+                id: m[2] === '#' ? m[3] : undefined,
+                attrs,
+              })
+            }
           }
           return ''
         },
@@ -110,16 +130,16 @@ export function safeSVG(input: string): string | null {
     /<([A-Za-z][\w:-]*)([^<>]*?)(\/?)>/g,
     (_, tag: string, attrs: string, slash: string) => {
       let applied = ''
+      const tagLower = tag.toLowerCase()
       const classes =
         attrs.match(/\bclass\s*=\s*["']([^"']*)["']/)?.[1].split(/\s+/) || []
       const id = attrs.match(/\bid\s*=\s*["']([^"']*)["']/)?.[1]
-      for (const rule of rules)
-        if (
-          rule.selector[0] === '.'
-            ? classes.includes(rule.selector.slice(1))
-            : id === rule.selector.slice(1)
-        )
-          applied += rule.attrs
+      for (const rule of rules) {
+        if (rule.tag && rule.tag !== tagLower) continue
+        if (rule.cls && !classes.includes(rule.cls)) continue
+        if (rule.id && id !== rule.id) continue
+        applied += rule.attrs
+      }
       attrs = attrs.replace(
         /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi,
         (_, a, b) => {
@@ -145,6 +165,10 @@ export function safeSVG(input: string): string | null {
   return input
     .replace(/<\?xml[^?]*\?>/gi, '')
     .replaceAll('currentColor', '#20243B')
+    .replace(
+      /(["':\s])#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])[fF](?=["';\s)])/g,
+      '$1#$2$2$3$3$4$4',
+    )
     .trim()
 }
 export function logoRequest(
@@ -178,31 +202,53 @@ export function logoRequest(
       headers: { Cookie: `renewlet_session=${auth.session}` },
     }
   }
-  // External image services never receive account credentials.
-  return { url: logo, headers: {} }
+  // External & static image URLs never receive account credentials.
+  return { url, headers: {} }
 }
-export function widgetSVG(svg: string): string | null {
-  if (svg.length > 65536) return null
+function parseNumericAttr(attrs: string, name: string): number | null {
+  const m = new RegExp(`\\b${name}\\s*=\\s*["']\\s*([0-9]+(?:\\.[0-9]+)?)(?:px)?\\s*["']`, 'i').exec(attrs)
+  if (!m) return null
+  const n = Number(m[1])
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+function normalizeSVGViewport(svg: string, maxLength: number): string | null {
+  if (svg.length > maxLength) return null
   const root = svg.match(/<svg\b([^>]*)>/i)
   if (!root) return null
   const viewBox = root[1].match(/\bviewBox\s*=\s*["']([^"']+)["']/i)?.[1]
-  const dimensions = viewBox
-    ?.trim()
-    .split(/[\s,]+/)
-    .map(Number)
-  if (
-    !dimensions ||
-    dimensions.length !== 4 ||
-    !dimensions.every(Number.isFinite) ||
-    dimensions[2] <= 0 ||
-    dimensions[3] <= 0
-  )
-    return null
+  let w = 0, h = 0
+  let needsViewBox = false
+  if (viewBox) {
+    const dims = viewBox.trim().split(/[\s,]+/).map(Number)
+    if (dims.length !== 4 || !dims.every(Number.isFinite) || dims[2] <= 0 || dims[3] <= 0) {
+      return null
+    }
+    w = dims[2]
+    h = dims[3]
+  } else {
+    const nw = parseNumericAttr(root[1], 'width')
+    const nh = parseNumericAttr(root[1], 'height')
+    if (!nw || !nh) return null
+    w = nw
+    h = nh
+    needsViewBox = true
+  }
+  const scale = 120 / Math.max(w, h)
+  const outW = Math.max(1, Math.round(w * scale))
+  const outH = Math.max(1, Math.round(h * scale))
   const attrs = root[1].replace(
     /\s(?:width|height)\s*=\s*(?:"[^"]*"|'[^']*')/gi,
     '',
   )
-  return svg.replace(root[0], `<svg${attrs} width="120" height="120">`)
+  const vb = needsViewBox ? ` viewBox="0 0 ${w} ${h}"` : ''
+  return svg.replace(root[0], `<svg${attrs}${vb} width="${outW}" height="${outH}">`)
+}
+export function widgetSVG(svg: string): string | null {
+  return normalizeSVGViewport(svg, 65536)
+}
+/** Ensures every SVG passed to Scripting's bitmap <SVG> view has explicit pixel dimensions & viewBox. */
+export function renderSVG(svg: string): string {
+  return normalizeSVGViewport(svg, 262144) || svg
 }
 function restore(c: Config, logo: string, widget = false): Logo | null {
   const k = key(c, logo)
@@ -223,7 +269,7 @@ function restore(c: Config, logo: string, widget = false): Logo | null {
       // Never decode old/oversized originals just to discover their dimensions.
       if (!meta.widgetSafe) return null
       const data = Storage.getData(k + '.data')
-      if (!data || data.size > 131072) return null
+      if (!data || data.size > 262144) return null
       const image = UIImage.fromData(data)
       return image ? { image } : null
     }
@@ -253,7 +299,7 @@ export function logoBackground(logo: Logo): string {
   // Mid-tone backing keeps both white and dark transparent raster artwork visible.
   if ('image' in logo) return logo.background || '#7D879E'
   return 'svg' in logo &&
-    /(?:fill|stroke)\s*=\s*["'](?:white|#fff(?:fff)?|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))["']/i.test(
+    /(?:fill|stroke)\s*=\s*["'](?:white|#fff(?:f|fff(?:ff)?)?|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))["']/i.test(
       logo.svg,
     )
     ? '#293147'
@@ -284,12 +330,41 @@ function remember(k: string, logo: Logo): boolean {
       Number.isFinite(logo.image.height) &&
       logo.image.width > 0 &&
       logo.image.height > 0 &&
-      logo.image.width <= 256 &&
-      logo.image.height <= 256 &&
-      data.size <= 131072
+      logo.image.width <= 512 &&
+      logo.image.height <= 512 &&
+      data.size <= 262144
     if (!Storage.set(k, { time: Date.now(), widgetSafe })) return false
   }
   return Storage.set(INDEX, next)
+}
+const JSDELIVR_HOSTS = [
+  'testingcf.jsdelivr.net',
+  'fastly.jsdelivr.net',
+  'cdn.jsdelivr.net',
+  'gcore.jsdelivr.net',
+]
+function candidateURLs(url: string, hasAuthHeaders: boolean): string[] {
+  if (hasAuthHeaders) return [url]
+  try {
+    const parsed = new URL(url)
+    const host = parsed.hostname.toLowerCase()
+    if (JSDELIVR_HOSTS.includes(host) && parsed.pathname.startsWith('/gh/')) {
+      const mirrors = [
+        'cdn.jsdelivr.net',
+        'fastly.jsdelivr.net',
+        'gcore.jsdelivr.net',
+      ].filter((h) => h !== host)
+      return [
+        url,
+        ...mirrors.map((h) => {
+          const next = new URL(url)
+          next.hostname = h
+          return next.toString()
+        }),
+      ]
+    }
+  } catch {}
+  return [url]
 }
 async function load(
   c: Config,
@@ -330,129 +405,156 @@ async function load(
     return {
       ok: false,
       message: normalizeLogo(s.logo)
-        ? '私有图标需要有效登录会话'
+        ? '私有上传图标需要有效登录会话（Public API 模式无法读取）'
         : '图标地址不支持',
     }
   const job = (async (): Promise<LoadResult> => {
-    let redirectBlocked = false
-    let stage = '请求未完成（网络、TLS 或超时）'
-    let format = ''
-    try {
-      let redirects = 0
-      const response = await fetch(request.url, {
-        method: 'GET',
-        headers: request.headers,
-        timeout: force ? 15 : 5,
-        allowInsecureRequest: request.url.startsWith('http:'),
-        handleRedirect: async (redirect) => {
-          if (
-            Object.keys(request.headers).length ||
-            ++redirects > 4 ||
-            !normalizeLogo(redirect.url) ||
-            (request.url.startsWith('https:') &&
-              !redirect.url.startsWith('https:'))
-          ) {
-            redirectBlocked = true
-            return null
+    const urls = candidateURLs(request.url, Object.keys(request.headers).length > 0)
+    let lastResult: LoadResult = { ok: false, message: '请求未完成（网络、TLS 或超时）' }
+    for (let attempt = 0; attempt < urls.length; attempt++) {
+      const targetUrl = urls[attempt]
+      let redirectBlocked = false
+      let stage = '请求未完成（网络、TLS 或超时）'
+      let format = ''
+      let retryableMirrorFailure = false
+      try {
+        let redirects = 0
+        let currentUrl = targetUrl
+        const response = await fetch(targetUrl, {
+          method: 'GET',
+          headers: request.headers,
+          timeout: force ? 15 : attempt === 0 ? 5 : 10,
+          allowInsecureRequest: targetUrl.startsWith('http:'),
+          handleRedirect: async (redirect) => {
+            if (Object.keys(request.headers).length || ++redirects > 4) {
+              redirectBlocked = true
+              return null
+            }
+            let resolved: string
+            try {
+              resolved = new URL(redirect.url, currentUrl).toString()
+            } catch {
+              redirectBlocked = true
+              return null
+            }
+            if (
+              !normalizeLogo(resolved) ||
+              (currentUrl.startsWith('https:') && !resolved.startsWith('https:'))
+            ) {
+              redirectBlocked = true
+              return null
+            }
+            currentUrl = resolved
+            // Redirected external logos stay anonymous, including any supplied cookies.
+            return {
+              url: resolved,
+              method: 'GET',
+              headers: {},
+              cookies: [],
+            }
+          },
+        })
+        stage = '读取响应信息失败'
+        if (redirectBlocked && !response.ok) {
+          lastResult = {
+            ok: false,
+            message: '重定向被拒绝（跨站私有图标、降级或跳转过多）',
           }
-          // Redirected external logos stay anonymous, including any supplied cookies.
-          return {
-            ...redirect,
-            method: 'GET',
-            headers: {},
-            cookies: [],
-            body: undefined,
+          break
+        }
+        if (!response.ok) {
+          lastResult = {
+            ok: false,
+            message: `HTTP ${response.status}${[401, 403].includes(response.status) ? ' · 无权读取或被图床拒绝' : ''}`,
           }
-        },
-      })
-      stage = '读取响应信息失败'
-      if (redirectBlocked && !response.ok)
-        return {
-          ok: false,
-          message: '重定向被拒绝（跨站私有图标、降级或跳转过多）',
+          retryableMirrorFailure =
+            response.status === 403 ||
+            response.status === 429 ||
+            response.status >= 500
+          if (retryableMirrorFailure && attempt + 1 < urls.length) continue
+          return lastResult
         }
-      if (!response.ok)
-        return {
-          ok: false,
-          message: `HTTP ${response.status}${[401, 403].includes(response.status) ? ' · 无权读取或被图床拒绝' : ''}`,
-        }
-      if ((response.expectedContentLength ?? 0) > MAX_BYTES)
-        return { ok: false, message: '图片超过 2 MiB' }
-      stage = '读取图片数据失败（Response.data）'
-      const data = await response.data()
-      if (!data || !data.size) return { ok: false, message: '响应为空' }
-      if (data.size > MAX_BYTES) return { ok: false, message: '图片超过 2 MiB' }
-      const mime = (response.mimeType || '').toLowerCase()
-      format =
-        (
-          {
-            'image/png': 'PNG',
-            'image/jpeg': 'JPEG',
-            'image/webp': 'WebP',
-            'image/gif': 'GIF',
-            'image/x-icon': 'ICO',
-            'image/vnd.microsoft.icon': 'ICO',
-            'image/svg+xml': 'SVG',
-          } as Record<string, string>
-        )[mime] || ''
-      let value: Logo | null = null
-      // Known raster types bypass text conversion entirely; no Data.slice bridge call.
-      const text =
-        mime.startsWith('image/') && !mime.includes('svg') && format
-          ? ''
-          : imageText(data)
-      if (
-        mime.includes('svg') ||
-        /<svg[\s>]|<\?xml/i.test(text.slice(0, 4096))
-      ) {
-        stage = '处理 SVG 失败'
-        const svg = safeSVG(text)
-        if (svg) value = { svg }
-        else return { ok: false, message: 'SVG 含暂不支持的样式或外部内容' }
-      } else {
+        if ((response.expectedContentLength ?? 0) > MAX_BYTES)
+          return { ok: false, message: '图片超过 2 MiB' }
+        stage = '读取图片数据失败（Response.data）'
+        const data = await response.data()
+        if (!data || !data.size) return { ok: false, message: '响应为空' }
+        if (data.size > MAX_BYTES) return { ok: false, message: '图片超过 2 MiB' }
+        const mime = (response.mimeType || '').split(';')[0].trim().toLowerCase()
+        format =
+          (
+            {
+              'image/png': 'PNG',
+              'image/jpeg': 'JPEG',
+              'image/webp': 'WebP',
+              'image/gif': 'GIF',
+              'image/x-icon': 'ICO',
+              'image/vnd.microsoft.icon': 'ICO',
+              'image/svg+xml': 'SVG',
+            } as Record<string, string>
+          )[mime] || ''
+        let value: Logo | null = null
+        // Known raster types bypass text conversion entirely; no Data.slice bridge call.
+        const text =
+          mime.startsWith('image/') && !mime.includes('svg') && format
+            ? ''
+            : imageText(data)
         if (
-          mime.includes('html') ||
-          /<!doctype\s+html|<html[\s>]/i.test(text.slice(0, 4096))
-        )
-          return { ok: false, message: '返回了网页，可能是登录页或图床验证页' }
-        stage = '图片解码调用失败（UIImage.fromData）'
-        const decoded = UIImage.fromData(data)
-        let image = decoded
-        if (decoded) {
-          try {
-            image =
-              decoded.preparingThumbnail({ width: 120, height: 120 }) || decoded
-          } catch {
-            // A missing/throwing thumbnail API must not discard the decoded original.
+          mime.includes('svg') ||
+          /<svg[\s>]|<\?xml/i.test(text.slice(0, 4096))
+        ) {
+          stage = '处理 SVG 失败'
+          const svg = safeSVG(text)
+          if (svg) value = { svg }
+          else return { ok: false, message: 'SVG 含暂不支持的样式或外部内容' }
+        } else {
+          if (
+            mime.includes('html') ||
+            /<!doctype\s+html|<html[\s>]/i.test(text.slice(0, 4096))
+          )
+            return { ok: false, message: '返回了网页，可能是登录页或图床验证页' }
+          stage = '图片解码调用失败（UIImage.fromData）'
+          const decoded = UIImage.fromData(data)
+          let image = decoded
+          if (decoded) {
+            try {
+              image =
+                decoded.preparingThumbnail({ width: 120, height: 120 }) || decoded
+            } catch {
+              // A missing/throwing thumbnail API must not discard the decoded original.
+            }
           }
+          if (image) value = { image }
+          else
+            return { ok: false, message: '设备无法解码此图片，可改为 PNG / JPEG' }
         }
-        if (image) value = { image }
-        else
-          return { ok: false, message: '设备无法解码此图片，可改为 PNG / JPEG' }
-      }
-      if (value && generation === start) {
-        memory.set(k, value)
-        let saved = false
-        try {
-          saved = remember(k, value)
-        } catch {}
-        if (!saved)
-          return { ok: true, message: '图标已加载，仅本次可用（缓存未写入）' }
-      }
-      return generation === start
-        ? {
-            ok: true,
-            message: 'svg' in value! ? 'SVG 已下载并通过检查' : '图片已解码',
-          }
-        : { ok: false, message: '连接已改变，结果已丢弃' }
-    } catch {
-      return {
-        ok: false,
-        message: redirectBlocked
-          ? '重定向被拒绝（跨站私有图标、降级或跳转过多）'
-          : stage + (format ? ` · ${format}` : ''),
+        if (value && generation === start) {
+          memory.set(k, value)
+          let saved = false
+          try {
+            saved = remember(k, value)
+          } catch {}
+          if (!saved)
+            return { ok: true, message: '图标已加载，仅本次可用（缓存未写入）' }
+        }
+        return generation === start
+          ? {
+              ok: true,
+              message: 'svg' in value! ? 'SVG 已下载并通过检查' : '图片已解码',
+            }
+          : { ok: false, message: '连接已改变，结果已丢弃' }
+      } catch {
+        lastResult = {
+          ok: false,
+          message: redirectBlocked
+            ? '重定向被拒绝（跨站私有图标、降级或跳转过多）'
+            : stage + (format ? ` · ${format}` : ''),
+        }
+        if (!redirectBlocked && attempt + 1 < urls.length) continue
+        return lastResult
       }
     }
+    return lastResult
   })()
   pending.set(k, job)
   try {

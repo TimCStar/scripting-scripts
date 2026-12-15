@@ -93,7 +93,18 @@ export function validDate(x: unknown): x is string {
   )
 }
 export function normalizeURL(input: string): string {
-  const u = new URL(input.trim())
+  const raw = input.trim()
+  if (!raw) throw new Error('请输入不含凭证、参数的 HTTPS 站点地址')
+  const candidate =
+    !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) && !raw.startsWith('//')
+      ? 'https://' + raw
+      : raw
+  let u: URL
+  try {
+    u = new URL(candidate)
+  } catch {
+    throw new Error('请输入不含凭证、参数的 HTTPS 站点地址')
+  }
   if (
     u.protocol !== 'https:' ||
     !u.hostname ||
@@ -103,7 +114,13 @@ export function normalizeURL(input: string): string {
     u.hash
   )
     throw new Error('请输入不含凭证、参数的 HTTPS 站点地址')
-  return u.toString().replace(/\/+$/, '')
+  return u
+    .toString()
+    .replace(/\/+$/, '')
+    .replace(
+      /\/api(?:\/public\/v1(?:\/subscriptions)?|\/app(?:\/subscriptions)?)?$/i,
+      '',
+    )
 }
 export function today(zone: string, now = new Date()): string {
   const p = new Intl.DateTimeFormat('en-US', {
@@ -135,31 +152,58 @@ export function money(input: string): string {
     fraction = f.replace(/0+$/, '')
   return i.replace(/^0+(?=\d)/, '') + (fraction ? '.' + fraction : '')
 }
+function coerceDate(x: unknown): string | null {
+  if (validDate(x)) return x
+  if (typeof x === 'string') {
+    const prefix = x.trim().slice(0, 10)
+    if (/^\d{4}-\d{2}-\d{2}(?:[T\s].*)?$/.test(x.trim()) && validDate(prefix)) {
+      return prefix
+    }
+  }
+  return null
+}
+
 export function parseSubscription(input: unknown): Subscription {
   const r = object(input)
+  const rawPrice =
+    typeof r.price === 'string'
+      ? r.price
+      : typeof r.price === 'number' && Number.isFinite(r.price)
+        ? String(r.price)
+        : null
+  const currency =
+    typeof r.currency === 'string' ? r.currency.trim().toUpperCase() : ''
+  const nextBillingDate = coerceDate(r.nextBillingDate)
+  const startDate =
+    r.startDate === null || r.startDate === undefined || r.startDate === ''
+      ? null
+      : coerceDate(r.startDate)
   if (
     typeof r.id !== 'string' ||
     !r.id ||
     typeof r.name !== 'string' ||
     !r.name ||
-    typeof r.price !== 'string' ||
-    !/^[A-Z]{3}$/.test(r.currency) ||
+    rawPrice === null ||
+    !/^[A-Z]{2,8}$/.test(currency) ||
     !Object.hasOwn(cycles, r.billingCycle) ||
     !Object.hasOwn(statuses, r.status) ||
-    !validDate(r.nextBillingDate) ||
-    (r.startDate !== null && !validDate(r.startDate))
+    !nextBillingDate ||
+    (r.startDate !== null &&
+      r.startDate !== undefined &&
+      r.startDate !== '' &&
+      !startDate)
   )
     throw new Error('订阅响应格式不兼容')
   const s: Subscription = {
     id: r.id,
     name: r.name,
-    price: money(r.price),
-    currency: r.currency,
+    price: money(rawPrice),
+    currency,
     billingCycle: r.billingCycle,
     category: String(r.category || 'other'),
     status: r.status,
-    startDate: r.startDate,
-    nextBillingDate: r.nextBillingDate,
+    startDate,
+    nextBillingDate,
     autoRenew: r.autoRenew === true,
     autoCalculateNextBillingDate: r.autoCalculateNextBillingDate === true,
     pinned: r.pinned === true,
@@ -180,7 +224,8 @@ export function parseSubscription(input: unknown): Subscription {
     'createdAt',
   ] as const)
     if (typeof r[k] === 'string') s[k] = r[k]
-  if (validDate(r.trialEndDate)) s.trialEndDate = r.trialEndDate
+  const trialEnd = coerceDate(r.trialEndDate)
+  if (trialEnd) s.trialEndDate = trialEnd
   const logo = normalizeLogo(r.logo)
   if (logo) s.logo = logo
   if (
@@ -203,11 +248,20 @@ export function parseSubscription(input: unknown): Subscription {
     s.costSharing = r.costSharing
   return s
 }
-// Renewlet accepts external HTTP(S) URLs or owner-protected asset paths.
+// Renewlet accepts external HTTP(S) URLs, owner-protected asset paths, or safe same-origin root paths.
 export function normalizeLogo(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined
   const value = raw.trim()
+  if (!value) return undefined
   if (/^\/api\/app\/assets\/[A-Za-z0-9_-]+$/.test(value)) return value
+  if (
+    value.startsWith('/') &&
+    !value.startsWith('//') &&
+    !value.startsWith('/api/') &&
+    !/[\s\\]/.test(value) &&
+    !value.split('/').includes('..')
+  )
+    return value
   try {
     const u = new URL(value)
     if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password)
